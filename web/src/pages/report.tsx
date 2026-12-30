@@ -46,7 +46,7 @@ export function ReportPage() {
       </header>
 
       {report.awards.length > 0 && (
-        <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
           {report.awards.map((a) => (
             <li key={a.title} className="rounded-xl border bg-card p-4">
               <p className="text-sm text-moon">{a.title}</p>
