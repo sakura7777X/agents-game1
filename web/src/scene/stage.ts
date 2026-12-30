@@ -544,7 +544,8 @@ export class Stage {
       this.embers.rise(s.figure.position, 260);
       void t.tween(1.9, (k) => s.figure.burn(k), linear);
       void t.tween(1.5, (k) => s.figure.dropMask(k), linear, 0.35);
-      s.hand.forEach((c, i) => void this.fly(c, DECK_POS.clone().setY(0.03 + (this.pile.length + i) * 0.011), flat(i * 0.3), 0.9, 0.2 + i * 0.06, 0.3));
+      // 手里的牌散落在自己面前
+      s.hand.forEach((c, i) => void this.fly(c, polar(s.angle + (i - (s.hand.length - 1) / 2) * 0.10, 2.22, 0.02 + i * 0.011), flat(-s.angle + (i - 2) * 0.35), 0.7, 0.15 + i * 0.05, 0.05));
       await t.wait(2.0);
       dial.light.color.set(0xffe2b8);
       dial.lift(slot, 0);

@@ -41,7 +41,7 @@ export default function LivePage() {
       </main>
     );
   }
-  return <Table live={live} events={events} clockOffset={clockOffset} now={now} offline={error !== null} god={god} setGod={setGod} />;
+  return <Table live={live} events={events} clockOffset={clockOffset} now={now} offline={error !== null && error.status !== 404} god={god} setGod={setGod} />;
 }
 
 interface TableProps { live: Live; events: Live['events']; clockOffset: number; now: number; offline: boolean; god: boolean; setGod: (on: boolean) => void }
@@ -96,13 +96,13 @@ function Table({ live, events, clockOffset, now, offline, god, setGod }: TablePr
           ? <FlatTable tags={tags} />
           : <TableScene live={live} events={events} clockOffset={clockOffset} onCue={onCue} onUnsupported={onUnsupported} tags={tags} />}
 
-        <header className="pointer-events-none absolute inset-x-0 top-0 flex items-start gap-2 bg-gradient-to-b from-black/60 to-transparent p-3 pb-8 *:pointer-events-auto">
+        <header className="pointer-events-none absolute inset-x-0 top-0 flex items-start gap-2 bg-gradient-to-b from-black/60 to-transparent p-3 pt-[max(.75rem,env(safe-area-inset-top))] pb-8 *:pointer-events-auto">
           {host && <Button asChild variant="ghost" size="icon" aria-label="回到房间列表"><Link to="/rooms"><ArrowLeft /></Link></Button>}
           <div className="on-scene mr-auto min-w-0 pt-0.5">
             <h1 className="truncate font-display text-lg leading-tight font-semibold">
               {shown.suit && room.status === 'PLAYING' ? <>第 {shown.round} 轮 <span className="text-moon">{KIND_NAME[shown.suit]}</span></> : '蚀夜'}
             </h1>
-            <p className="truncate text-xs text-foreground/70">{MODE_NAME[room.config.mode]}{room.gameNo > 0 && ` · 第 ${room.gameNo}/${room.config.gamesPerRoom} 局`} · 房间 {room.roomCode}</p>
+            <p className="truncate text-xs text-foreground/70">{MODE_NAME[room.config.mode]}{room.gameNo > 0 && ` · 第 ${room.gameNo}/${room.config.gamesPerRoom} 局`}<span className="max-sm:hidden"> · 房间 {room.roomCode}</span></p>
           </div>
           {host && (
             <Button variant="ghost" size="sm" className={cn('bg-black/40', god && 'text-moon')} aria-pressed={god} onClick={() => setGod(!god)}>
@@ -118,7 +118,7 @@ function Table({ live, events, clockOffset, now, offline, god, setGod }: TablePr
       </section>
 
       {panel && (
-        <aside className="flex min-h-0 flex-1 flex-col border-t bg-card lg:h-full lg:w-88 lg:flex-none lg:border-t-0 lg:border-l">
+        <aside className="flex pb-[env(safe-area-inset-bottom)] min-h-0 flex-1 flex-col border-t bg-card lg:h-full lg:w-88 lg:flex-none lg:border-t-0 lg:border-l">
           {host && (
             <details className="group border-b px-4 py-3" open={room.status === 'LOBBY' || undefined}>
               <summary className="cursor-pointer text-sm font-medium text-muted hover:text-foreground">房主操作</summary>
@@ -167,12 +167,12 @@ function Status({ live, seconds, lastCards, winner }: { live: Live; seconds: num
 
   const over = room.status === 'FINISHED' || room.status === 'CLOSED';
   const best = Math.max(0, ...seats.map((s) => s.wins));
-  const champions = seats.filter((s) => s.wins === best && best > 0).map((s) => s.name).join('、');
+  const champions = seats.filter((s) => s.wins === best && best > 0).map((s) => s.name);
   return (
     <div className="absolute inset-x-3 bottom-4 mx-auto max-w-md">
       <div className="glass animate-rise space-y-3 rounded-2xl p-4 text-center">
         <p className="font-display text-xl font-semibold">
-          {over ? (champions ? `${champions} 赢了 ${best} 局` : STATUS_NAME[room.status]) : room.status === 'STARTING' ? `人齐了，${seconds} 秒后开局` : `等待入座 ${seats.length}/${room.config.playerCount}`}
+          {over ? (champions.length > 0 ? `${champions.join('、')}${champions.length > 1 ? ' 打平，各赢' : ' 赢了'} ${best} 局` : STATUS_NAME[room.status]) : room.status === 'STARTING' ? `人齐了，${seconds} 秒后开局` : `等待入座 ${seats.length}/${room.config.playerCount}`}
         </p>
         {!over && room.status === 'LOBBY' && !host && <p className="text-sm text-muted">人到齐就开始，这个页面不用刷新。</p>}
         {host && room.status === 'LOBBY' && (

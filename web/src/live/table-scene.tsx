@@ -117,7 +117,7 @@ export function TableScene({ live, events, clockOffset, onCue, onUnsupported, ta
       <div className="pointer-events-none absolute inset-0" style={{ visibility: stage ? 'visible' : 'hidden' }}>
         {tags.map(({ seat, node }) => (
           <div
-            key={seat} className="absolute top-0 left-0 transition-opacity duration-500 will-change-transform"
+            key={seat} className="absolute top-0 left-0 opacity-0 transition-opacity duration-500 will-change-transform"
             ref={(el) => { if (el) tagEls.current.set(seat, el); else tagEls.current.delete(seat); }}
           >
             {node}
