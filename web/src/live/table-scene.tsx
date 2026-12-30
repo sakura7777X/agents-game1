@@ -83,7 +83,7 @@ export function TableScene({ live, events, clockOffset, onCue, onUnsupported, ta
           const x = Math.min(w - half, Math.max(half, spot.x * w));
           const y = Math.min(h - EDGE, Math.max(TOP + tag.offsetHeight, spot.y * h));
           tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
-          tag.style.opacity = hide || spot.behind ? '0' : '1';
+          tag.style.opacity = hide || spot.behind || spot.x < -0.08 || spot.x > 1.08 || spot.y < -0.3 || spot.y > 1 ? '0' : '1';
         }
       };
       frame = requestAnimationFrame(loop);

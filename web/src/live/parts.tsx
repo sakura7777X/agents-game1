@@ -81,7 +81,7 @@ export function CaptionView({ caption }: { caption: Caption }) {
   return (
     <div
       key={caption.id} aria-live="polite"
-      className={cn('pointer-events-none absolute inset-x-4 text-center', caption.stay ? 'animate-rise' : 'animate-cue', { center: 'top-[26%]', lower: 'bottom-[7%]', raised: 'bottom-36' }[caption.place])}
+      className={cn('pointer-events-none absolute inset-x-0 px-4 text-center', caption.stay ? 'animate-rise' : 'animate-cue', { center: 'top-[13%]', lower: 'bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent pt-16 pb-[5%]', raised: 'bottom-32' }[caption.place])}
     >
       <p className={cn('truncate font-display text-5xl leading-tight font-semibold tracking-[0.16em] sm:text-7xl', caption.stay && 'text-3xl tracking-[0.08em] sm:text-5xl', TONE[caption.tone])}>{caption.title}</p>
       <p className="on-scene mt-1 text-sm text-foreground/90 sm:text-lg">{caption.sub}</p>

@@ -5,7 +5,7 @@ import type { LiveEvent } from '../../src/room/model.ts';
 export type Beat = { sync: PublicView | HostView } | { event: LiveEvent } | { turn: number } | { run: number } | { snap: string } | { cam: [[number, number, number], [number, number, number], number] };
 let seq = 0;
 const ev = (type: string, data: Record<string, unknown>): Beat => ({ event: { seq: ++seq, game: 1, round: 1, type, data, text: '', ts: 0 } });
-const NAMES = ['守夜人', 'Claude', '小满', '掌灯人'];
+const NAMES = ['守夜人', '拆台大王', '小满', '掌灯人'];
 
 export const viewOf = (n: number, patch: Partial<PublicView> = {}, seat: (s: number) => Partial<PublicView['seats'][number]> = () => ({})): PublicView => ({
   gameNo: 1, round: 3, suit: 'moon', mode: 'devil', devil: true, phase: 'TURN', turn: 1, mustCall: false, pile: 0, last: null, call: null, facing: null, dialSize: 6, winner: null,

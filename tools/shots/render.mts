@@ -1,6 +1,6 @@
 // 离线出图：不开浏览器，用 headless-gl 跑同一份场景代码，把关键时刻存成图片。
 // 只画三维场景，不含网页文字。用法：npx tsx --tsconfig web/tsconfig.json tools/shots/render.mts <输出目录> [宽] [高] [镜头…]
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import createGL from 'gl';
 import sharp from 'sharp';
@@ -44,6 +44,9 @@ async function snap(name: string): Promise<void> {
   const px = new Uint8Array(W * H * 4);
   (gl as unknown as WebGL2RenderingContext).readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
   await sharp(px, { raw: { width: W, height: H, channels: 4 } }).flip().removeAlpha().png().toFile(join(outDir, `${name}.png`));
+  // 名牌该放哪儿也一并记下，方便和网页叠起来看
+  const spots = Object.fromEntries([1, 2, 3, 4].map((seat) => { const q = stage.project(seat, { x: 0, y: 0, behind: false }); return [seat, q.behind ? null : [Math.round(q.x * W), Math.round(q.y * H)]]; }));
+  writeFileSync(join(outDir, `${name}.json`), JSON.stringify({ close: stage.focus === 'close', spots }));
   console.log(name, `${Date.now() - t} ms`);
 }
 const stopAt = only.length > 0 ? (scenario as Beat[]).findLastIndex((b) => 'snap' in b && only.some((x) => b.snap.startsWith(x))) : Infinity;

@@ -42,7 +42,7 @@ function FeedItem({ event: e }: { event: Live['events'][number] }) {
   if (e.type === 'chat') {
     const { seat, name, text } = e.data as { seat: number; name: string; text: string };
     return (
-      <li className="border-l-2 pl-3" style={{ borderColor: seatColor(seat) }}>
+      <li className="shrink-0 border-l-2 pl-3" style={{ borderColor: seatColor(seat) }}>
         <span className="text-xs" style={{ color: seatColor(seat) }}>{name}</span>
         <p className="leading-relaxed break-words">{text}</p>
       </li>
@@ -50,10 +50,10 @@ function FeedItem({ event: e }: { event: Live['events'][number] }) {
   }
   const text = e.text.replace(/^【荷官】/, '');
   if (e.type === 'round' || e.type === 'game_start') {
-    return <li className="mt-3 flex items-center gap-3 text-xs text-moon before:h-px before:flex-1 before:bg-moon/25 after:h-px after:flex-1 after:bg-moon/25">{e.type === 'round' ? `第 ${e.round} 轮` : `第 ${e.game} 局`}</li>;
+    return <li className="mt-3 flex shrink-0 items-center gap-3 text-xs text-moon before:h-px before:flex-1 before:bg-moon/25 after:h-px after:flex-1 after:bg-moon/25">{e.type === 'round' ? `第 ${e.round} 轮` : `第 ${e.game} 局`}</li>;
   }
   const loud = e.type === 'call' || e.type === 'reveal' || e.type === 'fate' || e.type === 'game_over';
-  return <li className={cn('leading-relaxed break-words', loud ? 'text-foreground' : 'text-muted')}>{text}</li>;
+  return <li className={cn('shrink-0 leading-relaxed break-words', loud ? 'text-foreground' : 'text-muted')}>{text}</li>;
 }
 
 const PRESENCE = { online: '在线', maybe: '可能走神了', offline: '掉线' } as const;
