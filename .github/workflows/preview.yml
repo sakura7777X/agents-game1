@@ -1,0 +1,33 @@
+name: preview
+on: { push: { branches: [preview] } }
+permissions: { contents: write }
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { part: [desktop, phone, real] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk
+      - run: npm ci && npm i --no-save playwright@1.66.1 && npx playwright install --with-deps chromium-headless-shell chromium
+      - run: npm run build:web
+      - run: |
+          mkdir -p out
+          set -o pipefail
+          if [ "${{ matrix.part }}" = real ]; then
+            printf 'ADMIN_KEY=local-test\nDEV_TIME_SCALE=0.35\n' > .dev.vars
+            (npx wrangler dev --port 8787 > dev.log 2>&1 &)
+            for i in $(seq 60); do curl -sf localhost:8787/ > /dev/null && break; sleep 1; done
+            npx tsx tools/shots/real.mts out 60 2>&1 | tee out/real.txt
+          else
+            npx tsx --tsconfig tools/shots/tsconfig.json tools/shots/pages.mts out ${{ matrix.part }} 2>&1 | tee out/${{ matrix.part }}.txt
+          fi
+      - if: always()
+        run: |
+          git config user.name preview && git config user.email preview@users.noreply.github.com
+          tail -40 dev.log > out/dev.txt 2>/dev/null || true
+          git checkout --orphan shots-${{ matrix.part }} && git rm -rfq --cached . && git add -f out && git commit -qm shots && git push -f origin shots-${{ matrix.part }}
