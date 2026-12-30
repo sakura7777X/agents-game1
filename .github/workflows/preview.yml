@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { part: [desktop, phone] }
+      matrix: { part: [phone, phone2] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,7 +24,7 @@ jobs:
             for i in $(seq 60); do curl -sf localhost:8787/ > /dev/null && break; sleep 1; done
             npx tsx tools/shots/real.mts out 60 2>&1 | tee out/real.txt
           else
-            npx tsx --tsconfig tools/shots/tsconfig.json tools/shots/pages.mts out ${{ matrix.part }} 2>&1 | tee out/${{ matrix.part }}.txt
+            timeout 330 npx tsx --tsconfig tools/shots/tsconfig.json tools/shots/pages.mts out phone 2>&1 | tee out/${{ matrix.part }}.txt
           fi
       - if: always()
         run: |
