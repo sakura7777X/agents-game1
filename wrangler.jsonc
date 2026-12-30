@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // 独立的 Worker，和狼人杀（agent-werewolf）互不影响
+  "name": "agent-nyx",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  // 部署前自动构建网页，所以 Cloudflare 后台里不用另外填构建命令
+  "build": { "command": "npm run build:web", "watch_dir": "web/src" },
+  "assets": {
+    "directory": "./web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // 这些路径先进 Worker，其余直接给静态网页
+    "run_worker_first": ["/api/*", "/mcp", "/mcp/*", "/play/*", "/t/*", "/r/*", "/cli/*", "/rules/*", "/report/*", "/watch/*"]
+  },
+  // 把命令行脚本当作文本打包，下载时填入服务器地址
+  "rules": [{ "type": "Text", "globs": ["**/*.py"], "fallthrough": true }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOM", "class_name": "RoomDO" },
+      { "name": "REGISTRY", "class_name": "RegistryDO" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomDO", "RegistryDO"] }]
+}
