@@ -42,7 +42,7 @@ interface Moon { group: THREE.Group; ball: THREE.Mesh; mat: THREE.ShaderMaterial
 export class Dial extends THREE.Group {
   private readonly moons: Moon[] = [];
   private readonly needle = new THREE.Group();
-  readonly light = new THREE.PointLight(0xffe2b8, 0, 3.2, 1.8);
+  readonly light = new THREE.PointLight(0xffe2b8, 0, 2.6, 1.8);
 
   constructor(assets: Assets) {
     super();
@@ -97,7 +97,8 @@ export class Dial extends THREE.Group {
     this.needle.position.y = 0.05;
     this.needle.rotation.y = Math.PI / 6;
     this.add(this.needle);
-    this.light.position.y = 0.55;
+    // 偏向玩家一侧，反光就落在蚀盘上，不会在桌面上多出一团白
+    this.light.position.set(0, 0.5, 0.27);
     this.add(this.light);
   }
 

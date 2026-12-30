@@ -509,11 +509,11 @@ export class Stage {
     void t.tween(1.0, (k) => { s.dial.needleRotation.y = from + (to - from) * k; }, outBack);
     await t.wait(0.55);
     this.onCue({ type: 'face', seat, slot });
-    void t.tween(1.0, (k) => { s.dial.setGlow(slot, 0.85 * k); s.dial.lift(slot, k); s.dial.light.intensity = 3.2 * k; }, inOut);
+    void t.tween(1.0, (k) => { s.dial.setGlow(slot, 0.85 * k); s.dial.lift(slot, k); s.dial.light.intensity = DIAL_LIGHT * (3.2 * k); }, inOut);
     await t.wait(0.7);
     // 影子慢慢爬上来，停在快要全食的地方，等结果
     this.creeping = true;
-    void t.tween(4.6, (k) => { if (this.creeping) { this.cover = k * 0.88; s.dial.setShadow(slot, this.cover); s.dial.light.intensity = 3.2 * (1 - 0.75 * k); } }, out, 0, s.dial);
+    void t.tween(4.6, (k) => { if (this.creeping) { this.cover = k * 0.88; s.dial.setShadow(slot, this.cover); s.dial.light.intensity = DIAL_LIGHT * (3.2 * (1 - 0.75 * k)); } }, out, 0, s.dial);
     await t.wait(1.6);
   }
 
@@ -528,14 +528,14 @@ export class Stage {
     const start = this.cover;
     const { dial } = s;
     if (eclipsed) {
-      await t.tween(0.55, (k) => { dial.setShadow(slot, start + (1 - start) * k); dial.light.intensity = 0.8 * (1 - k); this.sanctum.dim = 0.22 * (1 - k * 0.7); }, inOut, 0, dial);
+      await t.tween(0.55, (k) => { dial.setShadow(slot, start + (1 - start) * k); dial.light.intensity = DIAL_LIGHT * (0.8 * (1 - k)); this.sanctum.dim = 0.22 * (1 - k * 0.7); }, inOut, 0, dial);
       await t.wait(0.28);
       this.onCue({ type: 'fate', seat, slot, eclipsed });
       dial.setGlow(slot, 0.35);
       dial.light.color.set(0xff8a3c);
       void this.flash(0.55, 0xffa050, 0.9);
       this.shake = 0.6;
-      void t.tween(1.3, (k) => { dial.setCorona(slot, Math.min(1, k * 6) * (1 - 0.15 * k), 1 + 0.75 * Math.sin(Math.min(1, k * 1.5) * Math.PI) * (1 - k * 0.4)); dial.light.intensity = 9 * (1 - k); this.sanctum.dim = 0.07 + 0.5 * k; }, out);
+      void t.tween(1.3, (k) => { dial.setCorona(slot, Math.min(1, k * 6) * (1 - 0.15 * k), 1 + 0.75 * Math.sin(Math.min(1, k * 1.5) * Math.PI) * (1 - k * 0.4)); dial.light.intensity = DIAL_LIGHT * (9 * (1 - k)); this.sanctum.dim = 0.07 + 0.5 * k; }, out);
       const at = dial.getWorldPosition(new THREE.Vector3());
       this.shockwave(at);
       this.embers.burst(at.clone().setY(0.35), 0xffa050, 70, 1.2);
@@ -555,13 +555,13 @@ export class Stage {
       void t.tween(0.85, (k) => {
         dial.setShadow(slot, 1 - k * (1 - start) - (start - 0) * k > 0 ? (start * (1 - k)) : 0, true);
         dial.setGlow(slot, 0.85 + Math.sin(k * Math.PI) * 1.4);
-        dial.light.intensity = 1 + Math.sin(k * Math.PI * 0.7) * 8;
+        dial.light.intensity = DIAL_LIGHT * (1 + Math.sin(k * Math.PI * 0.7) * 8);
         this.sanctum.dim = 0.22 + 0.6 * k;
       }, out, 0, dial);
       void this.flash(0.16, 0xcfd9ff, 0.7);
       this.embers.burst(dial.getWorldPosition(new THREE.Vector3()).setY(0.4), 0xcfdcff, 60, 0.9);
       await t.wait(1.5);
-      void t.tween(0.7, (k) => { dial.lift(slot, 1 - k); dial.setGlow(slot, 0.85 - 0.23 * k); dial.light.intensity = 2 * (1 - k); });
+      void t.tween(0.7, (k) => { dial.lift(slot, 1 - k); dial.setGlow(slot, 0.85 - 0.23 * k); dial.light.intensity = DIAL_LIGHT * (2 * (1 - k)); });
       await t.wait(0.5);
     }
     void t.tween(1.0, (k) => { this.sanctum.dim = Math.max(this.sanctum.dim, 0.55 + 0.45 * k); this.key.intensity = KEY * (0.38 + 0.62 * k); this.post.u.uBlood.value *= 1 - k; });
@@ -750,6 +750,7 @@ export class Stage {
 
 const SUIT_SCALE = 1.3;
 const SUIT_LIGHT = 1.0;
+const DIAL_LIGHT = 0.5;
 const KEY = 34;
 const Z = new THREE.Vector3(0, 0, 1);
 const tmp = new THREE.Vector3();
