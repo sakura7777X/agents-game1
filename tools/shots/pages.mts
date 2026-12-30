@@ -68,7 +68,7 @@ await page.addInitScript(() => {
   performance.now = () => clock;
   w.requestAnimationFrame = (f: (t: number) => void) => { list.push(f); return list.length; };
   w.cancelAnimationFrame = () => { list = []; };
-  for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'clear', 'clearBufferfv', 'blitFramebuffer', 'generateMipmap'] as const) {
+  for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'clear', 'clearBufferfv', 'blitFramebuffer'] as const) {
     const real = (WebGL2RenderingContext.prototype as any)[k];
     (WebGL2RenderingContext.prototype as any)[k] = function (...a: unknown[]) { if (!skip) real.apply(this, a); };
   }
@@ -119,7 +119,7 @@ async function run(): Promise<void> {
   status = 'LOBBY';
   view = { ...viewOf(4), seats: viewOf(4).seats.slice(0, 3) };
   push('room', {}, '【荷官】「小满」入座，当前 3/4 人。');
-  await open(); await step(1.5); await snap('00-lobby');
+  await open(); await step(1.5); await page.waitForTimeout(1_000); await snap('00-lobby');
   status = 'PLAYING';
   let opened = false;
   for (const beat of scenario) {
@@ -135,7 +135,11 @@ async function run(): Promise<void> {
       push(type, d, NAMED[type]?.(d) ?? type);
       await settle();
     }
-    if ('run' in beat) await step(beat.run);
+    if ('run' in beat) {
+      const shout = events.at(-1)?.type === 'call' && beat.run > 2;
+      if (shout) { await step(0.7); await snap('04-shout'); }
+      await step(beat.run - (shout ? 0.7 : 0));
+    }
     if ('snap' in beat) {
       for (const [seat, text] of TALK[beat.snap] ?? []) chat(seat, text);
       if (beat.snap === '01-wide') view = { ...view, turn: 2 };

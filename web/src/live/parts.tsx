@@ -58,7 +58,7 @@ export function NameTag({ seat, shown, seconds, active, hand, speech }: NameTagP
         </span>
         {shown && <Moons used={shown.used} alive={alive} />}
       </div>
-      {hand && hand.length > 0 && <div className="flex gap-0.5">{hand.map((c, i) => <MiniCard key={i} card={c} className="w-5 sm:w-6" />)}</div>}
+      {hand && hand.length > 0 && <div className="flex gap-0.5">{hand.map((c, i) => <MiniCard key={i} card={c} className="w-4 sm:w-6" />)}</div>}
     </div>
   );
 }
@@ -81,9 +81,9 @@ export function CaptionView({ caption }: { caption: Caption }) {
   return (
     <div
       key={caption.id} aria-live="polite"
-      className={cn('pointer-events-none absolute inset-x-0 px-4 text-center', caption.stay ? 'animate-rise' : 'animate-cue', { center: 'top-[13%]', lower: 'bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent pt-16 pb-[5%]', raised: 'bottom-32' }[caption.place])}
+      className={cn('pointer-events-none absolute inset-x-0 px-4 text-center', caption.stay ? 'animate-rise' : 'animate-cue', { center: 'max-sm:bottom-0 max-sm:bg-gradient-to-t max-sm:from-black/75 max-sm:to-transparent max-sm:pt-14 max-sm:pb-5 sm:top-[13%]', lower: 'bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent pt-14 pb-5', raised: 'bottom-32' }[caption.place])}
     >
-      <p className={cn('truncate font-display text-5xl leading-tight font-semibold tracking-[0.16em] sm:text-7xl', caption.stay && 'text-3xl tracking-[0.08em] sm:text-5xl', TONE[caption.tone])}>{caption.title}</p>
+      <p className={cn('truncate font-display text-5xl leading-tight font-semibold tracking-[0.16em] sm:text-7xl', caption.place === 'lower' && 'text-4xl sm:text-6xl', caption.stay && 'text-3xl tracking-[0.08em] sm:text-4xl', caption.place === 'raised' && 'sm:text-5xl', TONE[caption.tone])}>{caption.title}</p>
       <p className="on-scene mt-1 text-sm text-foreground/90 sm:text-lg">{caption.sub}</p>
     </div>
   );
