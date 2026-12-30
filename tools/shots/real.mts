@@ -14,7 +14,7 @@ async function open(phone: boolean) {
   const page = await (await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 }, isMobile: phone, hasTouch: phone, locale: 'zh-CN', reducedMotion: 'reduce' })).newPage();
   page.on('console', (m: any) => { if (m.type() === 'error') problems.add(m.text()); });
   page.on('pageerror', (e: Error) => problems.add(String(e.stack ?? e)));
-  const shot = (name: string, fullPage = true) => page.screenshot({ path: join(outDir, `real-${phone ? 'phone' : 'desktop'}-${name}.png`), fullPage });
+  const shot = (name: string, fullPage = true) => page.screenshot({ path: join(outDir, `real-${phone ? 'phone' : 'desktop'}-${name}.png`), fullPage, timeout: 180_000 });
   return { page, shot };
 }
 const host = new HostClient(base);
