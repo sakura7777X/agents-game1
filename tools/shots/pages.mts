@@ -111,7 +111,7 @@ const NAMED: Record<string, (d: any) => string> = {
 
 async function open(): Promise<void> {
   await page.goto(`http://localhost:${port}/rooms/K7M2QX`);
-  await page.waitForFunction(() => /等|秒/.test(document.body.innerText) && !document.body.innerText.includes('正在'), undefined, { timeout: 90_000 });
+  await page.waitForFunction(() => /等|秒/.test(document.body.innerText) && !document.body.innerText.includes('正在'), undefined, { timeout: 90_000, polling: 200 });
   await settle();
   await step(0.5);
 }
