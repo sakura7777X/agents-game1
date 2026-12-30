@@ -1,0 +1,27 @@
+00-lobby 16 秒
+01-wide 36 秒
+01-god 45 秒
+01-theatre 52 秒
+00-back 57 秒
+00-front 61 秒
+02-deal 67 秒
+03-play 80 秒
+04-shout-4 93 秒
+04-call 102 秒
+05-flip 110 秒
+06-verdict 115 秒
+07-face 123 秒
+08-shadow 127 秒
+09-survive 131 秒
+04-shout-5 148 秒
+10-devil 157 秒
+11-face4 167 秒
+12-eclipse 171 秒
+13-burn 175 秒
+14-mask 178 秒
+15-after 195 秒
+16-winner 199 秒
+16-finished 202 秒
+17-three 218 秒
+18-two 233 秒
+网页没有报错
