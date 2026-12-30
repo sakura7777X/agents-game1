@@ -68,7 +68,7 @@ await page.addInitScript(() => {
   performance.now = () => clock;
   w.requestAnimationFrame = (f: (t: number) => void) => { list.push(f); return list.length; };
   w.cancelAnimationFrame = () => { list = []; };
-  for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'clear'] as const) {
+  for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'clear', 'clearBufferfv', 'blitFramebuffer', 'generateMipmap'] as const) {
     const real = (WebGL2RenderingContext.prototype as any)[k];
     (WebGL2RenderingContext.prototype as any)[k] = function (...a: unknown[]) { if (!skip) real.apply(this, a); };
   }
@@ -83,16 +83,20 @@ await page.addInitScript(() => {
       for (let j = 0; j < 12; j++) await Promise.resolve();
     }
     skip = false;
+    // 等显卡（这里是软件模拟的）真的画完，再去拍照
+    const gl = document.querySelector('canvas')?.getContext('webgl2');
+    gl?.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   };
 });
+const started = Date.now();
 const step = (s: number) => page.evaluate((x: number) => (window as any).step(x), s);
 const settle = () => page.waitForTimeout(350);
 const snap = async (file: string) => {
   if (only.length > 0 && !only.some((x) => file.startsWith(x))) return;
   // 大字的出场动画是真实时间，停在看得清的那一刻
   await page.waitForTimeout(450);
-  await page.screenshot({ path: join(outDir, `${size}-${file}.png`) });
-  console.log(file);
+  await page.screenshot({ path: join(outDir, `${size}-${file}.png`), timeout: 180_000 });
+  console.log(file, `${Math.round((Date.now() - started) / 1000)} 秒`);
 };
 
 // 每个镜头顺便加上几句话，好检查气泡
