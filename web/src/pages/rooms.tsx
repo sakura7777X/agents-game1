@@ -57,8 +57,8 @@ function RoomRow({ room: r }: { room: RoomIndex }) {
         </p>
       </div>
       {target
-        ? <span className="flex items-center gap-1 text-sm text-moon">{over && <FileText className="size-4" />}{over ? '报告' : '直播'}<ChevronRight className="size-4" /></span>
-        : <span className="text-sm text-muted">没有报告</span>}
+        ? <span className="flex items-center gap-1 text-sm text-moon">{over && <FileText className="size-4" />}{over ? '战报' : '去看'}<ChevronRight className="size-4" /></span>
+        : <span className="text-sm text-muted">没有战报</span>}
     </>
   );
   const row = 'flex items-center gap-3 px-4 py-3';

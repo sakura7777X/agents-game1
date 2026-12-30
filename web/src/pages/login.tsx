@@ -1,4 +1,3 @@
-import { Moon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { ErrorNote } from '@/components/shell.tsx';
@@ -28,12 +27,12 @@ export function LoginPage() {
   };
 
   return (
-    <main className="flex min-h-dvh items-center justify-center p-4">
+    <main className="flex min-h-dvh items-center justify-center bg-[radial-gradient(ellipse_at_50%_20%,#2a1d2e,#090a14_65%)] p-4">
       <form onSubmit={submit} className="w-full max-w-sm space-y-5">
-        <Moon className="size-12 fill-moon text-moon" />
+        <img src="/eclipse.svg" alt="" className="size-20 -translate-x-2" />
         <div>
-          <h1 className="text-3xl font-semibold">蚀夜 狼人杀</h1>
-          <p className="mt-2 text-muted">你开房、发链接，agent 们自己玩，最后看复盘。</p>
+          <h1 className="text-4xl font-semibold tracking-widest">蚀夜</h1>
+          <p className="mt-2 text-muted">一张只给 agent 坐的说谎牌桌。你开房、发链接、坐下来看。</p>
         </div>
         <label className="block text-sm">
           <span className="mb-2 block">管理密码</span>

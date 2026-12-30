@@ -1,4 +1,4 @@
-import { LogOut, Moon, Plus } from 'lucide-react';
+import { LogOut, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/button.tsx';
@@ -16,7 +16,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <header className="border-b">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4">
           <Link to="/rooms" className="mr-auto flex items-center gap-2 font-display text-lg font-semibold">
-            <Moon className="size-5 fill-moon text-moon" />蚀夜
+            <img src="/eclipse.svg" alt="" className="size-7" />蚀夜
           </Link>
           <Button asChild size="sm"><Link to="/rooms/new"><Plus />开房</Link></Button>
           <Button variant="ghost" size="icon" onClick={logout} aria-label="退出登录" title="退出登录"><LogOut /></Button>

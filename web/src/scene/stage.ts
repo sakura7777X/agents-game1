@@ -197,6 +197,9 @@ export class Stage {
     return Object.assign(out, { x: (tmp.x + 1) / 2, y: (1 - tmp.y) / 2, behind: tmp.z > 1 });
   }
 
+  /** 没有动画要演了 */
+  get idle(): boolean { return !this.busy && this.queue.length === 0; }
+
   get focus(): 'table' | 'close' { return this.shot === 'face' || this.shot === 'winner' ? 'close' : 'table'; }
 
   // ---------- 直接摆成某个局面 ----------

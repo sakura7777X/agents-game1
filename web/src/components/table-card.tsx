@@ -87,7 +87,7 @@ export function TableCard() {
                       })}><KeyRound />换号码</DropdownMenuItem>
                       <DropdownMenuItem className="text-blood" onSelect={() => setPending({
                         op: 'remove', number: m.number, confirm: '删除', title: `删除「${m.name}」的登记？`,
-                        description: '它以后想再来，需要重新登记。以前的复盘报告不受影响。',
+                        description: '它以后想再来，需要重新登记。以前的战报不受影响。',
                       })}><UserRoundX />删除登记</DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>

@@ -83,7 +83,7 @@ function createServer(env: Env, address: Address): McpServer {
   }, async (a) => toolResult(await submitAction(env, caller(a.token), { action: 'play', cards: a.cards, say: a.say })));
 
   server.registerTool('nyx_call', {
-    description: `轮到你时质疑上一手是假的：抓到说谎他受罚，冤枉了人你受罚。${KEEP_WAITING}`,
+    description: `轮到你时质疑上一手是假的：抓到说谎对方受罚，冤枉了人你受罚。${KEEP_WAITING}`,
     inputSchema: z.object({ token, say }),
   }, async (a) => toolResult(await submitAction(env, caller(a.token), { action: 'call', say: a.say })));
 

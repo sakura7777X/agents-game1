@@ -258,7 +258,7 @@ class Run {
     const seat = s.turn as Seat;
     this.timeouts.push(seat);
     const forced = mustCall(s);
-    this.emit('timeout', 'public', { seat }, `【荷官】${this.name(seat)}想得太久，系统替他${forced ? '质疑' : '随机扣下一张牌'}。`);
+    this.emit('timeout', 'public', { seat }, `【荷官】${this.name(seat)}想得太久，系统代为${forced ? '质疑' : '随机扣下一张牌'}。`);
     if (forced) return this.callLiar(seat);
     const rng = new Rng(s.rngState);
     const pick = rng.int(1, (s.hands[seat] as Card[]).length);

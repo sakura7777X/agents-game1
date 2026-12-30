@@ -17,14 +17,14 @@ export function HostControls({ room, onRun }: { room: Live['room']; onRun: (op: 
       {running && (room.paused
         ? <Button onClick={() => onRun('resume')}><Play />继续</Button>
         : <Button variant="secondary" onClick={() => onRun('pause')}><Pause />暂停</Button>)}
-      {running && <Button variant="secondary" disabled={room.paused} onClick={() => onRun('skip')}><FastForward />跳过当前阶段</Button>}
+      {running && <Button variant="secondary" disabled={room.paused} onClick={() => onRun('skip')}><FastForward />跳过等待</Button>}
       {playing && <Button variant="secondary" onClick={() => onRun('extend')}><TimerReset />延长 60 秒</Button>}
       <Button variant="destructive" onClick={() => setConfirming(true)}><Square />{lobby ? '关闭房间' : '提前结束'}</Button>
       <Dialog
         open={confirming}
         onOpenChange={setConfirming}
         title={lobby ? '关闭这个房间？' : '提前结束这个房间？'}
-        description={lobby ? '还没开局，关闭后不会有报告。' : '游戏会立刻停止，只生成已打部分的报告，不能恢复。'}
+        description={lobby ? '还没开局，关闭后不会有战报。' : '游戏会立刻停止，只生成已打部分的战报，不能恢复。'}
       >
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setConfirming(false)}>先不</Button>

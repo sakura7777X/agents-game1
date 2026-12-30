@@ -13,7 +13,7 @@ export function pendingFor(s: GameState, seat: Seat, now: number): Pending | nul
   const forced = mustCall(s);
   const canCall = s.last !== null;
   const lines = [`手牌：${handText(s.hands[seat] ?? [], s.suit, s.devil)}`];
-  if (s.last) lines.push(`上一手：${s.last.seat} 号扣下 ${s.last.cards.length} 张，声称是「${suit}」，他还剩 ${s.hands[s.last.seat]?.length ?? 0} 张。`);
+  if (s.last) lines.push(`上一手：${s.last.seat} 号扣下 ${s.last.cards.length} 张，声称是「${suit}」，对方还剩 ${s.hands[s.last.seat]?.length ?? 0} 张。`);
   if (forced) lines.push('只剩你手里还有牌，这一手必须质疑：nyx call');
   else {
     lines.push(`出牌：nyx play 编号（1–${MAX_PLAY} 张，对外一律声称是「${suit}」，可以说谎），例如 nyx play 1 或 nyx play 2 3`);
