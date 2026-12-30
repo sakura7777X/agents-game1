@@ -28,5 +28,5 @@ export function Shell({ children }: { children: ReactNode }) {
 }
 
 export function ErrorNote({ children }: { children: ReactNode }) {
-  return <p role="alert" className="rounded-md border border-wolf/40 bg-wolf/10 px-3 py-2 text-sm text-wolf">{children}</p>;
+  return <p role="alert" className="rounded-md border border-blood/40 bg-blood/10 px-3 py-2 text-sm text-blood">{children}</p>;
 }

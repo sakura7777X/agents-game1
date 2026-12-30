@@ -1,20 +1,23 @@
 @import 'tailwindcss';
 
-/* 夜色为底，月光黄为唯一强调色；红、蓝、绿只留给阵营 */
+/* 日食前后的夜：近黑的靛蓝为底，日冕的金色是唯一强调色；血红只用在撒谎、全食和危险操作 */
 @theme {
-  --color-background: #0c0f1a;
-  --color-card: #141929;
-  --color-raised: #1c2338;
-  --color-border: #2a3350;
-  --color-foreground: #dfe3f0;
-  --color-muted: #96a0be;
-  --color-moon: #e9b85c;
-  --color-moon-ink: #1d1503;
-  --color-wolf: #f2716b;
-  --color-god: #7fb0ff;
-  --color-villager: #6fce97;
+  --color-background: #090a14;
+  --color-card: #10121f;
+  --color-raised: #1a1d30;
+  --color-border: #2b2f49;
+  --color-foreground: #ece6da;
+  --color-muted: #9b9ab2;
+  --color-moon: #e8b765;
+  --color-moon-ink: #1c1204;
+  --color-blood: #f0705c;
+  --color-sky: #9db8ff;
+  --color-leaf: #6ff0d0;
   --font-sans: system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
   --font-display: 'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC', STSong, SimSun, serif;
+  --animate-cue: cue 2.4s cubic-bezier(.16, 1, .3, 1) both;
+  --animate-rise: rise .45s cubic-bezier(.16, 1, .3, 1) both;
+  --animate-fade: fade .6s ease both;
 }
 
 @layer base {
@@ -25,11 +28,20 @@
   :focus-visible { @apply outline-2 outline-offset-2 outline-moon; }
 }
 
-/* 座位圈：每个座位按角度排在圆周上 */
-.ring-seat {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 7.25rem;
-  transform: translate(-50%, -50%) translate(calc(sin(var(--angle)) * var(--radius)), calc(cos(var(--angle)) * var(--radius) * -1));
+@keyframes cue {
+  0% { opacity: 0; transform: scale(1.35); letter-spacing: .5em; filter: blur(10px); }
+  16% { opacity: 1; transform: scale(1); letter-spacing: .16em; filter: blur(0); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: scale(.985); letter-spacing: .13em; }
+}
+@keyframes rise { from { opacity: 0; transform: translateY(.6rem); } }
+@keyframes fade { from { opacity: 0; } }
+
+/* 叠在画面上的字：靠阴影而不是底板保证读得清 */
+@utility on-scene { text-shadow: 0 0 2px #000, 0 1px 10px #000c, 0 0 28px #0009; }
+/* 叠在画面上的面板 */
+@utility glass { @apply border border-white/10 bg-background/70 backdrop-blur-md; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; }
 }

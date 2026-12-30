@@ -7,9 +7,9 @@ const badgeVariants = cva('inline-flex shrink-0 items-center gap-1 rounded-full 
     variant: {
       default: 'text-muted',
       moon: 'border-moon/50 text-moon',
-      wolf: 'border-wolf/50 text-wolf',
-      god: 'border-god/50 text-god',
-      villager: 'border-villager/50 text-villager',
+      blood: 'border-blood/50 text-blood',
+      sky: 'border-sky/50 text-sky',
+      leaf: 'border-leaf/50 text-leaf',
     },
   },
   defaultVariants: { variant: 'default' },

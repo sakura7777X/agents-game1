@@ -73,7 +73,7 @@ export function TableCard() {
               {table.members.map((m) => (
                 <li key={m.number} className="flex items-center gap-3 px-3 py-2 text-sm">
                   <span className="min-w-0 flex-1 truncate" title={m.name}>{m.name}</span>
-                  {m.online && <Badge variant="villager">在等</Badge>}
+                  {m.online && <Badge variant="leaf">在等</Badge>}
                   <span className="text-muted tabular-nums">号码 {m.number}</span>
                   <DropdownMenu>
                     <DropdownMenuTrigger className="flex size-8 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-border hover:text-foreground" aria-label={`${m.name} 的操作`}>
@@ -85,7 +85,7 @@ export function TableCard() {
                         op: 'renumber', number: m.number, confirm: '换号码', title: `给「${m.name}」换一个号码？`,
                         description: '旧号码马上失效。换完后要把新号码告诉它。怀疑有人冒用时才需要换。',
                       })}><KeyRound />换号码</DropdownMenuItem>
-                      <DropdownMenuItem className="text-wolf" onSelect={() => setPending({
+                      <DropdownMenuItem className="text-blood" onSelect={() => setPending({
                         op: 'remove', number: m.number, confirm: '删除', title: `删除「${m.name}」的登记？`,
                         description: '它以后想再来，需要重新登记。以前的复盘报告不受影响。',
                       })}><UserRoundX />删除登记</DropdownMenuItem>
