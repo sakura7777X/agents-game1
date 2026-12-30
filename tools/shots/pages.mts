@@ -91,10 +91,10 @@ await page.addInitScript(() => {
 const started = Date.now();
 const step = (s: number) => page.evaluate((x: number) => (window as any).step(x), s);
 const settle = () => page.waitForTimeout(350);
-const snap = async (file: string) => {
+const snap = async (file: string, wait = 450) => {
   if (only.length > 0 && !only.some((x) => file.startsWith(x))) return;
   // 大字的出场动画是真实时间，停在看得清的那一刻
-  await page.waitForTimeout(450);
+  await page.waitForTimeout(wait);
   await page.screenshot({ path: join(outDir, `${size}-${file}.png`), timeout: 180_000 });
   console.log(file, `${Math.round((Date.now() - started) / 1000)} 秒`);
 };
@@ -111,7 +111,7 @@ const NAMED: Record<string, (d: any) => string> = {
 
 async function open(): Promise<void> {
   await page.goto(`http://localhost:${port}/rooms/K7M2QX`);
-  await page.waitForFunction(() => !document.body.innerText.includes('正在'), undefined, { timeout: 90_000 });
+  await page.waitForFunction(() => /等|秒/.test(document.body.innerText) && !document.body.innerText.includes('正在'), undefined, { timeout: 90_000 });
   await settle();
   await step(0.5);
 }
@@ -137,7 +137,7 @@ async function run(): Promise<void> {
     }
     if ('run' in beat) {
       const shout = events.at(-1)?.type === 'call' && beat.run > 2;
-      if (shout) { await step(0.7); await snap('04-shout'); }
+      if (shout) { await step(0.7); await snap(`04-shout-${view.round}`, 0); }
       await step(beat.run - (shout ? 0.7 : 0));
     }
     if ('snap' in beat) {

@@ -21,7 +21,7 @@ const host = new HostClient(base);
 await host.login(values.key);
 await runner.download(base);
 let nextBot = 1;
-const bot = (invite: string, extra: string[] = []) => runner.start(nextBot++, invite, extra);
+const bot = (invite: string, extra: string[] = [], name?: string) => runner.start(nextBot++, invite, extra, name);
 const number = () => String(1000 + Math.floor(Math.random() * 9000));
 
 async function finish(name: string, room: CreatedRoom, seats: number, players: Promise<unknown>[], onLive: (live: RoomLive) => void = () => {}) {
@@ -62,7 +62,8 @@ async function tableRoom(): Promise<void> {
   // 先登记、后开房，和真实用法一样
   const room = await host.createRoom({ mode: 'devil', playerCount: 4, gamesPerRoom: games, useTable: true });
   await finish('固定牌桌，恶魔模式，命令行 + MCP + 网址直连 + 电脑', room, 3, [
-    bot(table.url), playMcp({ url: mine, name: `桌M${number()}`, protocol: 'auto' }), playPlain(plain, `直连${number()}`),
+    // 牌桌会一直记得登记过的名字，所以每次用新名字
+    bot(table.url, [], `桌B${number()}`), playMcp({ url: mine, name: `桌M${number()}`, protocol: 'auto' }), playPlain(plain, `直连${number()}`),
   ]);
 }
 

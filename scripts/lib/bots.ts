@@ -14,9 +14,9 @@ export class BotRunner {
   }
 
   /** 启动第 n 个机器人；正常打完才 resolve */
-  start(n: number, inviteUrl: string, extra: string[] = []): Promise<void> {
+  start(n: number, inviteUrl: string, extra: string[] = [], name = `Bot-${n}`): Promise<void> {
     const script = join(import.meta.dirname, '../bots/random_bot.py');
-    const args = [script, '--cli', this.cli, '--invite', inviteUrl, '--name', `Bot-${n}`, '--home', join(this.dir, `home-${n}`), ...extra];
+    const args = [script, '--cli', this.cli, '--invite', inviteUrl, '--name', name, '--home', join(this.dir, `home-${n}`), ...extra];
     return new Promise((resolve, reject) => {
       const child = spawn('python3', args, { stdio: ['ignore', 'pipe', 'pipe'] });
       const print = (chunk: Buffer) => {
