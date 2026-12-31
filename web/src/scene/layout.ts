@@ -11,7 +11,7 @@ const ANGLES: Record<number, number[]> = { 1: [0], 2: [-76, 76], 3: [-116, -36, 
 const TALL_ANGLES: Record<number, number[]> = { 1: [0], 2: [-40, 40], 3: [-144, -36, 40], 4: [-144, -36, 36, 144] };
 
 /** 自己坐在桌边时：自己在最前面（180 度），对手绕着桌子排开 */
-const SELF_ANGLES: Record<number, number[]> = { 1: [180], 2: [180, 0], 3: [180, -56, 56], 4: [180, -90, 0, 90] };
+const SELF_ANGLES: Record<number, number[]> = { 1: [180], 2: [180, 0], 3: [180, -56, 56], 4: [180, -82, 0, 82] };
 const SELF_TALL_ANGLES: Record<number, number[]> = { 1: [180], 2: [180, 0], 3: [180, -40, 40], 4: [180, -44, 0, 44] };
 
 export const isTall = (aspect: number) => aspect < 0.95;
@@ -88,7 +88,7 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export function shots(aspect: number, self = false) {
   const tall = THREE.MathUtils.clamp((1.35 - aspect) / 0.9, 0, 1);
   const mix = (a: number, b: number) => a + (b - a) * tall;
-  const wide: Shot | null = self ? { pos: v(0, mix(2.75, 4.9), mix(5.5, 8.4)), look: v(0, mix(0.98, 0.78), mix(-0.85, -0.55)), fov: mix(49, 57) } : null;
+  const wide: Shot | null = self ? { pos: v(0, mix(2.75, 4.9), mix(5.5, 8.4)), look: v(0, mix(0.98, 0.78), mix(-0.85, -0.55)), fov: mix(49, 57) + (tall < 0.5 ? THREE.MathUtils.clamp((1.6 - aspect) * 18, 0, 7) : 0) } : null;
   return {
     wide: wide ?? { pos: v(0, mix(2.95, 6.3), mix(8.3, 13.2)), look: v(0, mix(0.98, 0.85), mix(-0.25, 0)), fov: mix(41, 49) } as Shot,
     call: { pos: v(0, mix(2.9, 4.4), mix(5.6, 8.6)), look: v(0, mix(0.6, 0.9), 0), fov: mix(38, 48) } as Shot,
