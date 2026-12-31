@@ -16,7 +16,7 @@ const ODDS = ['', '', '二分之一', '三分之一', '四分之一', '五分之
 let nextId = 1;
 
 function reduce(s: Shown, { cue, live }: Msg): Shown {
-  const name = (seat: number) => live.seats.find((x) => x.seat === seat)?.name ?? `${seat} 号`;
+  const name = (seat: number) => (live.me?.seat === seat ? '你' : live.seats.find((x) => x.seat === seat)?.name ?? `${seat} 号`);
   const say = (title: string, sub: string, tone: Caption['tone'], place: Caption['place'] = 'lower', stay = false): Caption => ({ id: nextId++, title, sub, tone, place, stay });
   const patch = (seat: number, p: Partial<SeatShown>) => ({ ...s.seats, [seat]: { ...(s.seats[seat] ?? { cards: 0, used: 0, alive: true }), ...p } });
   switch (cue.type) {

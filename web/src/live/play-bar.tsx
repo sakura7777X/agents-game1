@@ -61,7 +61,7 @@ export function PlayBar({ live, shown, picked, onToggle, onPlay, onCall, onBack,
         {me.hand.map((c, i) => <BigCard key={i} card={c} index={i} picked={picked.includes(i)} onClick={() => onToggle(i)} />)}
       </div>
       {hint && (
-        <p className="on-scene flex items-center gap-2 text-sm" aria-live="polite">
+        <p className="glass flex items-center gap-2 rounded-full px-4 py-1.5 text-sm" aria-live="polite">
           {hint}
           {playing && !room.paused && seconds !== null && view?.turn && <span className={cn('tabular-nums', urgent ? 'text-blood' : 'text-muted')}>{seconds} 秒</span>}
         </p>

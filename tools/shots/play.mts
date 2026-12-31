@@ -1,10 +1,11 @@
 // 真人试玩：真的浏览器、真的服务器。电脑上的房主开房并坐下，手机上的朋友点邀请链接加入，
-// 两人都用网页上的牌和按钮打，直到分出几轮胜负。需要先 npm run dev。用法：npx tsx tools/shots/play.mts <输出目录> [秒]
+// 两人都用网页上的牌和按钮打，直到分出几轮胜负。需要先 npm run dev。用法：npx tsx tools/shots/play.mts <输出目录> [秒] [host|guest]
+// 最后一个参数是谁用三维画面：没有显卡时两边一起画会慢到打不了，另一边就用没有三维的朴素版，顺便也检查了它
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const { chromium } = await import('playwright' as string);
-const [outDir = 'shots', seconds = '240'] = process.argv.slice(2);
+const [outDir = 'shots', seconds = '240', fancy = 'host'] = process.argv.slice(2);
 const base = 'http://localhost:8787';
 mkdirSync(outDir, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -12,14 +13,15 @@ const problems = new Set<string>();
 const count: Record<string, number> = {};
 const did = (what: string) => { count[what] = (count[what] ?? 0) + 1; };
 async function open(who: string, phone: boolean) {
-  const context = await browser.newContext({ viewport: phone ? { width: 360, height: 700 } : { width: 900, height: 600 }, isMobile: phone, hasTouch: phone, locale: 'zh-CN', reducedMotion: 'reduce' });
+  const context = await browser.newContext({ viewport: phone ? { width: 360, height: 640 } : { width: 760, height: 520 }, isMobile: phone, hasTouch: phone, locale: 'zh-CN', reducedMotion: 'reduce' });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
+  if (who !== fancy) await context.addInitScript(() => { const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...a: any[]) { return kind.startsWith('webgl') ? null : (real as any).call(this, kind, ...a); } as any; });
   const page = await context.newPage();
   page.setDefaultTimeout(60_000);
-  page.on('console', (m: any) => { if (m.type() === 'error' && !/status of 4(09|29)/.test(m.text())) problems.add(`${who}：${m.text()}`); });
+  page.on('console', (m: any) => { if (m.type() === 'error' && !/status of 4(09|29)|WebGL/.test(m.text())) problems.add(`${who}：${m.text()}`); });
   page.on('pageerror', (e: Error) => problems.add(`${who}：${String(e.stack ?? e)}`));
   let n = 0;
-  const shot = async (name: string) => { if (n++ < 9) await page.screenshot({ path: join(outDir, `play-${who}-${String(n)}-${name}.png`), timeout: 180_000 }).catch(() => undefined); };
+  const shot = async (name: string) => { if (n++ < 14) await page.screenshot({ path: join(outDir, `play-${who}-${String(n)}-${name}.png`), timeout: 180_000 }).catch(() => undefined); };
   return { page, shot };
 }
 const host = await open('host', false);
@@ -65,15 +67,16 @@ async function play({ page, shot }: Awaited<ReturnType<typeof open>>, who: strin
     const [playButton, callButton] = [page.getByRole('button', { name: /^(选牌|扣下 \d 张)$/ }), page.getByRole('button', { name: '质疑', exact: true })];
     if (!(await playButton.count()) && !(await callButton.count())) { await page.waitForTimeout(400); continue; }
     turns += 1;
-    if (turns <= 3) await shot(`turn${turns}`);
+    if (turns <= 6) await shot(`turn${turns}`);
     if ((await callButton.count()) && (turns % 3 === 0 || !(await playButton.count()))) { await callButton.click().then(() => did(`${who} 质疑`), () => undefined); }
     else {
       // 点画布上自己那排牌的中间
       const y = who === 'guest' ? 0.76 : 0.80;
-      if (who === 'guest') await page.touchscreen.tap(box.width / 2, box.height * y); else await page.mouse.click((box.width - 0) * 0.5 * (await page.locator('aside').count() ? 0.61 : 1), box.height * y);
+      if (who !== fancy) { await page.getByRole('button', { name: /^第 1 张/ }).click().then(() => did(`${who} 朴素版点牌`), () => undefined); }
+      else if (who === 'guest') await page.touchscreen.tap(box.width / 2, box.height * y); else await page.mouse.click((box.width - 0) * 0.5 * (await page.locator('aside').count() ? 0.61 : 1), box.height * y);
       await page.waitForTimeout(500);
       const chosen = await page.locator('[aria-pressed=true][aria-label^="第"]').count();
-      if (chosen > 0) did(`${who} 点画面选中牌`);
+      if (chosen > 0) { if (who === fancy) did(`${who} 点画面选中牌`); }
       else { did(`${who} 点画面没选中`); await page.getByRole('button', { name: /^第 1 张/ }).evaluate((b: HTMLElement) => b.click()).catch(() => undefined); }
       if (turns === 1) await shot('picked');
       await page.getByRole('button', { name: /^扣下/ }).click({ timeout: 8_000 }).then(() => did(`${who} 出牌`), () => did(`${who} 没按到`));
@@ -81,13 +84,13 @@ async function play({ page, shot }: Awaited<ReturnType<typeof open>>, who: strin
       if (turns === 1) await shot('played');
     }
     if (turns === 2) {
-      if (who === 'guest') await page.getByRole('button', { name: '说话' }).click();
+      if (!(await page.locator('aside').count())) await page.getByRole('button', { name: '说话' }).click();
       await page.getByLabel('要说的话').fill('手机上也能嘴硬');
       await page.getByRole('button', { name: '发送' }).click();
       did(`${who} 说话`);
       await page.waitForTimeout(600);
       await shot('chat');
-      if (who === 'guest') await page.getByRole('button', { name: '收起聊天' }).click();
+      await page.getByRole('button', { name: who === 'guest' ? '收起聊天' : '说话' }).click();
     }
     await page.waitForTimeout(700);
   }

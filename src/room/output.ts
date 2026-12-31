@@ -281,7 +281,7 @@ export class RoomOutput {
         seat: p.seat, name: p.name, model: p.model ?? null, isNpc: p.isNpc, isHuman: p.isHuman === true, isHost: p.tokenHash === HOST_AUTH, isMember: p.tokenHash.startsWith('member:'), delegated: p.delegated,
         presence: this.presence(p), consecutiveTimeouts: p.consecutiveTimeouts, wins: r.games.filter((g) => g.winner === p.seat).length,
       })),
-      view: game ? (viewer.god && isHost && !this.hostSeated && !me ? hostView(game, this.ctx) : publicView(game, this.ctx)) : null,
+      view: game ? (me ? viewFor(game, me.seat, this.ctx) : viewer.god && isHost && !this.hostSeated ? hostView(game, this.ctx) : publicView(game, this.ctx)) : null,
       events: all.slice(Math.max(0, cursor)).map((e, i) => ({
         seq: Math.max(0, cursor) + i + 1, game: e.game, round: e.round, type: e.type, data: e.data, text: renderEvent(e), ts: e.ts,
       })),

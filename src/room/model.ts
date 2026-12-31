@@ -148,7 +148,7 @@ export interface RoomLive {
   host: HostInfo | null;
   me: MySeat | null;
   seats: LiveSeat[];
-  view: PublicView | HostView | null;
+  view: PublicView | HostView | PlayerView | null;
   events: LiveEvent[];
 }
 

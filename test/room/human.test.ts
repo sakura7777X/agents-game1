@@ -1,5 +1,9 @@
+import { env, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import type { PlayerView } from '../../src/engine/index.ts';
+import type { Env } from '../../src/env.ts';
 import type { RoomLive } from '../../src/room/model.ts';
+import { RoomStore } from '../../src/room/store.ts';
 import { Agent, control, host, http, live, openRoom, sleep, until, type Room } from './helpers.ts';
 
 /** 网页前的真人：用令牌看直播、出牌 */
@@ -32,6 +36,8 @@ describe('真人上桌', () => {
     await control(room, 'start');
     const seen = await until('发牌', async () => { const x = await a.live(); return x.view && x; });
     expect(seen.me?.hand).toHaveLength(5);
+    // 画面靠 view 里的这一份画自己的牌
+    expect((seen.view as PlayerView).me).toEqual({ seat: seen.me?.seat, alive: true, hand: seen.me?.hand });
     expect(seen.host).toBeNull();
     expect(others(seen)).toBe(0);
     await control(room, 'abort');
@@ -98,6 +104,21 @@ describe('真人上桌', () => {
     // 测试里时间按 0.01 缩短：真人 50 毫秒，agent 100 毫秒
     await sleep(60);
     expect((await say('又一句')).ok).toBe(true);
+    await control(room, 'abort');
+  });
+});
+
+describe('旧房间', () => {
+  it('更新前就开着的房间还能接着用', async () => {
+    const room = await openRoom({ playerCount: 3 });
+    await Agent.join(room, '老玩家');
+    const rooms = (env as unknown as Env).ROOM;
+    await runInDurableObject(rooms.get(rooms.idFromName(room.roomCode)), (_, state) => {
+      state.storage.sql.exec('ALTER TABLE players DROP COLUMN is_human');
+      const loaded = new RoomStore(state.storage.sql).load();
+      expect(loaded?.players.map((p) => [p.name, p.isHuman === true])).toEqual([['老玩家', false]]);
+      expect(String(state.storage.sql.exec("SELECT sql FROM sqlite_master WHERE name = 'players'").one().sql)).toContain('is_human');
+    });
     await control(room, 'abort');
   });
 });

@@ -25,7 +25,7 @@ const GRADE = {
       // 光束：朝着日食一路取样，被柱子和人挡住的地方就断开，留下一道道影子
       if (uSun.z > 0.0) {
         vec2 step = (uSun.xy - vUv) / float(RAYS) * 0.92;
-        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + floor(uTime * 60.0) * 5.588, vec2(0.06711056, 0.00583715))));
         vec2 p = vUv + step * jitter; vec3 shaft = vec3(0.0); float w = 1.0; float sum = 0.0;
         for (int i = 0; i < RAYS; i++) {
           vec3 s = texture2D(tDiffuse, p).rgb;

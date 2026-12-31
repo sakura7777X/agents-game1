@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { part: [self-desktop, self-phone, desktop, phone, real, play] }
+      matrix: { part: [self-desktop, real, play-host, play-guest] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,11 +19,11 @@ jobs:
           mkdir -p out
           set -o pipefail
           case "${{ matrix.part }}" in
-            real|play)
+            real|play-*)
               printf 'ADMIN_KEY=local-test\nDEV_TIME_SCALE=0.35\n' > .dev.vars
               (npx wrangler dev --port 8787 > dev.log 2>&1 &)
               for i in $(seq 60); do curl -sf localhost:8787/ > /dev/null && break; sleep 1; done
-              timeout 900 npx tsx tools/shots/${{ matrix.part }}.mts out $([ "${{ matrix.part }}" = real ] && echo 60 || echo 260) 2>&1 | tee out/${{ matrix.part }}.txt ;;
+              timeout 900 npx tsx tools/shots/$(echo ${{ matrix.part }} | cut -d- -f1).mts out $([ "${{ matrix.part }}" = real ] && echo 60 || echo 420 $(echo ${{ matrix.part }} | cut -d- -f2)) 2>&1 | tee out/${{ matrix.part }}.txt ;;
             *) timeout 780 npx tsx --tsconfig tools/shots/tsconfig.json tools/shots/pages.mts out ${{ matrix.part }} 2>&1 | tee out/${{ matrix.part }}.txt ;;
           esac
       - if: always()

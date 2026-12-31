@@ -323,12 +323,15 @@ def sprites(out):
 # ---------- 石头与布 ----------
 
 def materials(out):
-    n = 512
-    f, c = tile_noise(n, 4, 7), tile_noise(n, 3, 7, True)
-    crack = smooth(c, 0.80, 0.93)
-    tone = 0.50 + 0.55 * (f - 0.5) - 0.28 * crack
-    save(out / 'stone.webp', np.dstack([tone * 196, tone * 188, tone * 184]), 80)
-    save(out / 'stone_n.webp', normals(blur(f, 1, True) * 9 - crack * 2.2, 1.0, True) * 127.5 + 127.5, 78)
+    n = 1024
+    f, c = tile_noise(n, 4, 8), tile_noise(n, 3, 8, True)
+    # 风化的石灰岩：大裂缝、细纹路、砂眼，凹处积着深色的垢
+    crack, vein = smooth(c, 0.80, 0.93), smooth(tile_noise(n, 8, 6, True), 0.76, 0.90)
+    pits = smooth(tile_noise(n, 64, 3), 0.66, 0.80) * smooth(tile_noise(n, 5, 4), 0.42, 0.66)
+    stain = smooth(tile_noise(n, 3, 5), 0.45, 0.75)
+    tone = 0.54 + 0.62 * (f - 0.5) - 0.30 * crack - 0.12 * vein - 0.24 * pits
+    save(out / 'stone.webp', np.dstack([tone * (200 - 16 * stain), tone * (190 - 8 * stain), tone * (182 + 10 * stain)]), 82)
+    save(out / 'stone_n.webp', normals(blur(f, 0.9, True) * 16 - crack * 4.0 - vein * 1.3 - blur(pits, 1.2, True) * 3.4, 1.0, True) * 127.5 + 127.5, 82)
     # 丝绒：细密斜纹
     y, x = np.mgrid[0:256, 0:256].astype(np.float32)
     weave = np.sin((x + y) * 2 * math.pi / 8) * 0.5 + np.sin((x - y) * 2 * math.pi / 16) * 0.35
