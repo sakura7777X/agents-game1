@@ -57,7 +57,7 @@ export const SUIT_POS = new THREE.Vector3(0, 0.80, -1.02);
 
 /** 自己坐在桌边时，正后方有人，展示牌让到一旁 */
 export const suitPos = (count: number, self: boolean, tall: boolean): THREE.Vector3 =>
-  !self ? SUIT_POS : tall ? new THREE.Vector3(0, 3.45, -3.2) : count === 3 ? SUIT_POS : new THREE.Vector3(-1.32, 0.86, -1.42);
+  !self ? SUIT_POS : tall ? new THREE.Vector3(0, 3.86, -3.2) : count === 3 ? SUIT_POS : new THREE.Vector3(-1.32, 0.86, -1.42);
 
 /** 自己的蚀盘：放在右手边，不和手牌挤在一起 */
 export const selfDialPos = (tall: boolean) => (tall ? new THREE.Vector3(1.02, 0.03, 1.42) : new THREE.Vector3(1.50, 0.03, 1.22));
