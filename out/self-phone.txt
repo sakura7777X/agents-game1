@@ -1,0 +1,21 @@
+00-join 1 秒
+00-lobby 15 秒
+a1-turn 27 秒
+a2-pick 32 秒
+a3-deal 37 秒
+a4-dealt 45 秒
+a4-chat 49 秒
+a5-lift 59 秒
+a6-fly 63 秒
+a7-after 70 秒
+a8-other 75 秒
+04-shout-4 82 秒
+a9-call 86 秒
+b1-verdict 93 秒
+b2-own 100 秒
+b3-eclipse 108 秒
+b4-out 112 秒
+c3-three 123 秒
+c2-two 134 秒
+c4-win 137 秒
+网页没有报错
