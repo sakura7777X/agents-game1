@@ -252,6 +252,8 @@ export class Stage {
   // ---------- 直接摆成某个局面 ----------
 
   sync(view: AnyView): void {
+    // 在大厅等的时候切走再回来，座位可能已经多了人、换了号
+    this.setSeats(view.seats.map((s) => s.seat), 'me' in view ? view.me.seat : null);
     this.queue = [];
     this.timeline.flush();
     this.clearCards();

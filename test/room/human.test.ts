@@ -1,5 +1,6 @@
 import { env, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import type { PlayerView } from '../../src/engine/index.ts';
 import type { Env } from '../../src/env.ts';
 import type { RoomLive } from '../../src/room/model.ts';
 import { RoomStore } from '../../src/room/store.ts';
@@ -35,6 +36,8 @@ describe('真人上桌', () => {
     await control(room, 'start');
     const seen = await until('发牌', async () => { const x = await a.live(); return x.view && x; });
     expect(seen.me?.hand).toHaveLength(5);
+    // 画面靠 view 里的这一份画自己的牌
+    expect((seen.view as PlayerView).me).toEqual({ seat: seen.me?.seat, alive: true, hand: seen.me?.hand });
     expect(seen.host).toBeNull();
     expect(others(seen)).toBe(0);
     await control(room, 'abort');
