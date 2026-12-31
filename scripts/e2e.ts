@@ -1,15 +1,17 @@
 // 端到端：先在另一个窗口 npm run dev，再运行 npm run e2e
-// 同时开四间房，用真实的命令行进程、MCP 客户端、网址直连和电脑玩家混着打完：
+// 同时开六间房，用真实的命令行进程、MCP 客户端、网址直连和电脑玩家混着打完：
 //   固定牌桌 + 恶魔模式：命令行、MCP（地址带身份）、网址直连、电脑补位
 //   临时房 + 普通模式：命令行、MCP（令牌，新旧两种协议）、电脑补位
 //   临时房 + 恶魔模式：四个命令行，其中一个中途失联，验证代打与恢复
 //   临时房 + 两人局
+//   只有真人：房主加三个朋友；真人和 agent 混着坐：房主、朋友、命令行、电脑补位
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { RoomLive } from '../src/room/model.ts';
 import { BotRunner } from './lib/bots.ts';
 import { HostClient, type CreatedRoom } from './lib/host-client.ts';
+import { joinHuman, playHuman } from './lib/human-player.ts';
 import { playMcp } from './lib/mcp-player.ts';
 import { playPlain } from './lib/plain-player.ts';
 
@@ -96,7 +98,20 @@ async function duel(): Promise<void> {
   await finish('两人局', room, 4, [bot(room.inviteUrl), bot(room.inviteUrl)]);
 }
 
-const results = await Promise.allSettled([tableRoom(), mixedRoom(), vanishRoom(), duel()]);
+async function humansOnly(): Promise<void> {
+  const room = await host.createRoom({ mode: 'devil', playerCount: 4, gamesPerRoom: games });
+  const seats = [await host.sit(room.roomCode, '房主')];
+  for (const name of ['小明', '小红', '阿杰']) seats.push(await joinHuman(base, room, name));
+  await finish('只有真人，恶魔模式，房主 + 三个朋友', room, 4, seats.map((s, i) => playHuman(`真人${i + 1}`, s)));
+}
+
+async function together(): Promise<void> {
+  const room = await host.createRoom({ mode: 'devil', playerCount: 4, gamesPerRoom: games });
+  const seats = [await host.sit(room.roomCode, '房主'), await joinHuman(base, room, '小明')];
+  await finish('混着坐，恶魔模式，房主 + 朋友 + 命令行 + 电脑', room, 3, [...seats.map((s, i) => playHuman(`真人${i + 1}`, s)), bot(room.inviteUrl)]);
+}
+
+const results = await Promise.allSettled([tableRoom(), mixedRoom(), vanishRoom(), duel(), humansOnly(), together()]);
 const failed = results.filter((r) => r.status === 'rejected');
 for (const f of failed) console.error('失败', f.reason);
 process.exit(failed.length > 0 ? 1 : 0);

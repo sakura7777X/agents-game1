@@ -39,8 +39,8 @@ for (const phone of [false, true]) {
     await page.getByRole('button', { name: '开房', exact: true }).click();
     await page.getByText('房间开好了').waitFor();
     await shot('created');
-    await page.getByText('去牌桌边坐下').click();
-    await page.getByRole('button', { name: '立即开局' }).click();
+    await page.getByText('去牌桌', { exact: true }).click();
+    await page.getByRole('button', { name: /立即开局/ }).first().click();
     for (let i = 0; i < 4; i++) { await page.waitForTimeout((Number(seconds) * 1000) / 4); await shot(`watching-${i}`, false); }
     await page.getByText('房主操作').click();
     await page.waitForTimeout(300);
