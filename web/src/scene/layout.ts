@@ -75,7 +75,7 @@ export function selfHandSlot(shot: Shot, aspect: number, i: number, n: number): 
   const right = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
   const up = new THREE.Vector3().crossVectors(right, f);
   const low = half * (aspect < 0.95 ? 0.50 : 0.72);
-  const pos = shot.pos.clone().addScaledVector(f, far - k * 0.012).addScaledVector(right, k * gap).addScaledVector(up, -low - Math.abs(k) ** 1.8 * 0.018 * scale * 2);
+  const pos = shot.pos.clone().addScaledVector(f, far - k * 0.024).addScaledVector(right, k * gap).addScaledVector(up, -low - Math.abs(k) ** 1.8 * 0.018 * scale * 2);
   const m = new THREE.Matrix4().makeBasis(right, up, f.clone().negate());
   const quat = new THREE.Quaternion().setFromRotationMatrix(m).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.10, 0, -k * 0.055)));
   return { pos, quat, scale };
@@ -96,7 +96,7 @@ export function shots(aspect: number, self = false) {
     /** 站在桌心看着受罚的人：前景是蚀盘，后面是他的脸 */
     face: (angle: number): Shot => ({ pos: polar(angle, mix(-0.75, -1.9), mix(1.55, 1.95)), look: polar(angle, 2.05, mix(0.66, 0.66)), fov: mix(55, 60) }),
     /** 轮到自己受罚：低头看着自己的蚀盘 */
-    own: (dial: THREE.Vector3): Shot => ({ pos: dial.clone().add(v(mix(-0.25, 0), mix(1.0, 1.5), mix(1.15, 1.45))), look: dial.clone().add(v(mix(-0.12, 0), 0.16, mix(-0.35, -0.2))), fov: mix(50, 56) }),
+    own: (dial: THREE.Vector3): Shot => ({ pos: dial.clone().add(v(mix(-0.25, 0), mix(1.45, 2.0), mix(1.95, 2.4))), look: dial.clone().add(v(0, mix(0.20, 0.10), mix(-0.12, -0.05))), fov: mix(37, 42) }),
     /** 赢家：微微仰视，日食在头顶 */
     winner: (angle: number): Shot => ({ pos: polar(angle, mix(-1.2, -2.4), mix(1.18, 1.35)), look: polar(angle, 3.2, mix(1.42, 1.30)), fov: mix(38, 52) }),
   };
