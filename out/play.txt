@@ -1,0 +1,17 @@
+{
+ "host 点画面没选中": 1,
+ "host 没按到": 1,
+ "guest 点画面选中牌": 1,
+ "guest 没按到": 2,
+ "host 点画面选中牌": 1,
+ "host 出牌": 1,
+ "guest 点画面没选中": 1,
+ "guest 说话": 1
+}
+网页报错：
+locator.fill: Timeout 60000ms exceeded.
+Call log:
+  - waiting for getByLabel('要说的话')
+
+    at play (/home/runner/work/agents-game1/agents-game1/tools/shots/play.mts:85:37)
+    at async <anonymous> (/home/runner/work/agents-game1/agents-game1/tools/shots/play.mts:95:1)
