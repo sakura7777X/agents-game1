@@ -9,7 +9,7 @@ import { buildReport } from '../report/build.ts';
 import { SlidingWindow } from '../api/ratelimit.ts';
 import { RoomCore, RoomError } from './core.ts';
 import { newSecret, newToken, random32, sha256 } from './ids.ts';
-import type { Effect, HostOp, PlayerError, PlayerResult, RoomData, RoomLive, RoomPlayer } from './model.ts';
+import type { Effect, HostOp, PlayerError, PlayerResult, RoomData, RoomIntro, RoomLive, RoomPlayer } from './model.ts';
 import { isAllowedWebhook, sendTelegram, sendWebhook, TurnNotifier } from './notify.ts';
 import { HOST_AUTH, RoomOutput, type WaitMode } from './output.ts';
 import { RoomStore } from './store.ts';
@@ -34,14 +34,6 @@ export interface JoinRequest {
   notifyUrl?: string;
   /** 真人在网页上入座 */
   human?: boolean;
-}
-
-/** 加入页要显示的内容：不含任何手牌 */
-export interface RoomIntro {
-  roomCode: string;
-  config: RoomConfig;
-  open: boolean;
-  names: string[];
 }
 
 /** 谁要看直播：观众（钥匙）、房主（已登录），或坐在桌上的人（令牌哈希） */

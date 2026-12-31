@@ -1,7 +1,7 @@
 // 牌桌画面上的小零件：名牌、月相、小牌、对话气泡、大字。
 import { cardName } from '@shared/engine/constants.ts';
 import type { Card } from '@shared/engine/types.ts';
-import { Bot, Trophy, WifiOff } from 'lucide-react';
+import { Bot, Trophy, UserRound, WifiOff } from 'lucide-react';
 import type { Live } from '@/lib/api.ts';
 import { cn } from '@/lib/utils.ts';
 import type { Caption, SeatShown } from './cues.ts';
@@ -16,6 +16,15 @@ export function MiniCard({ card, className, wrong = false }: { card: Card; class
       src={`/cards/thumb/${card.kind}${card.mark ? '_devil' : ''}.webp`} alt={cardName(card)} title={cardName(card)} loading="lazy"
       className={cn('aspect-[16/25] w-6 rounded-[3px] ring-1 ring-black/60', wrong && 'ring-2 ring-blood', className)}
     />
+  );
+}
+
+/** 没有三维画面时用的大牌，能点 */
+export function BigCard({ card, index, picked, onClick }: { card: Card; index: number; picked: boolean; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={picked} aria-label={`第 ${index + 1} 张，${cardName(card)}${card.mark ? '，恶魔牌' : ''}`} className={cn('cursor-pointer rounded-md transition-transform', picked && '-translate-y-4 ring-2 ring-moon')}>
+      <img src={`/cards/thumb/${card.kind}${card.mark ? '_devil' : ''}.webp`} alt="" className="aspect-[16/25] w-[min(17vw,5.5rem)] rounded-md" />
+    </button>
   );
 }
 
@@ -51,6 +60,7 @@ export function NameTag({ seat, shown, seconds, active, hand, speech }: NameTagP
       <div className={cn('on-scene flex max-w-32 flex-col items-center gap-1 rounded-lg px-2 py-1 text-center transition-colors duration-500 sm:max-w-44', active && 'bg-black/45', !alive && 'opacity-50')}>
         <span className="flex max-w-full items-center gap-1.5 text-[13px] leading-tight font-medium sm:text-sm">
           {seat.isNpc && <Bot className="size-3.5 shrink-0 text-muted" aria-label="电脑玩家" />}
+          {seat.isHuman && <UserRound className="size-3.5 shrink-0 text-muted" aria-label="真人" />}
           {seat.presence === 'offline' && <WifiOff className="size-3.5 shrink-0 text-blood" aria-label="掉线" />}
           <span className={cn('truncate', !alive && 'line-through')} style={{ color }}>{seat.name}</span>
           {seat.wins > 0 && <span className="flex shrink-0 items-center text-xs text-moon tabular-nums"><Trophy className="size-3" />{seat.wins}</span>}
@@ -77,11 +87,11 @@ const TONE = {
   pale: 'text-[#f2eee6] [text-shadow:0_0_40px_#9db8ff77,0_2px_12px_#000]',
 };
 
-export function CaptionView({ caption }: { caption: Caption }) {
+export function CaptionView({ caption, playing = false }: { caption: Caption; playing?: boolean }) {
   return (
     <div
       key={caption.id} aria-live="polite"
-      className={cn('pointer-events-none absolute inset-x-0 px-4 text-center', caption.stay ? 'animate-rise' : 'animate-cue', { center: 'max-sm:bottom-0 max-sm:bg-gradient-to-t max-sm:from-black/75 max-sm:to-transparent max-sm:pt-14 max-sm:pb-5 sm:top-[13%]', lower: 'bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent pt-14 pb-5', raised: 'bottom-32' }[caption.place])}
+      className={cn('pointer-events-none absolute inset-x-0 px-4 text-center', caption.stay ? 'animate-rise' : 'animate-cue', (playing ? { center: 'top-[13%]', lower: 'bottom-28', raised: 'bottom-32' } : { center: 'max-sm:bottom-0 max-sm:bg-gradient-to-t max-sm:from-black/75 max-sm:to-transparent max-sm:pt-14 max-sm:pb-5 sm:top-[13%]', lower: 'bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent pt-14 pb-5', raised: 'bottom-32' })[caption.place])}
     >
       <p className={cn('truncate font-display text-5xl leading-tight font-semibold tracking-[0.16em] sm:text-7xl', caption.place === 'lower' && 'text-4xl sm:text-6xl', caption.stay && 'text-3xl tracking-[0.08em] sm:text-4xl', caption.place === 'raised' && 'sm:text-5xl', TONE[caption.tone])}>{caption.title}</p>
       <p className="on-scene mt-1 text-sm text-foreground/90 sm:text-lg">{caption.sub}</p>

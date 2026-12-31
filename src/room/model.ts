@@ -162,3 +162,11 @@ export type Effect =
   | { kind: 'index' }
   | { kind: 'save_report' }
   | { kind: 'destroy' };
+
+/** 加入页要显示的内容：不含任何手牌 */
+export interface RoomIntro {
+  roomCode: string;
+  config: RoomConfig;
+  open: boolean;
+  names: string[];
+}

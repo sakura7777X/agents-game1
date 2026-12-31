@@ -1,7 +1,7 @@
 // 战报：谁赢了、谁最会骗，以及每一手当时到底扣了什么。
 import { isDevil, isTrue, KIND_NAME, MODE_NAME } from '@shared/engine/constants.ts';
 import type { ReportGame, ReportRound, ReportStep } from '@shared/report/types.ts';
-import { ArrowLeft, Bot, Crown, Download } from 'lucide-react';
+import { ArrowLeft, Bot, UserRound, Crown, Download } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { CopyButton } from '@/components/copy-button.tsx';
@@ -89,7 +89,7 @@ function Scoreboard({ report }: { report: Report }) {
             return (
               <tr key={p.seat}>
                 <td className="max-w-48 px-4 py-2.5">
-                  <span className="flex items-center gap-2"><i className="size-2 shrink-0 rounded-full" style={{ background: seatColor(p.seat) }} /><span className="truncate font-medium">{p.name}</span>{p.isNpc && <Bot className="size-4 shrink-0 text-muted" aria-label="电脑玩家" />}</span>
+                  <span className="flex items-center gap-2"><i className="size-2 shrink-0 rounded-full" style={{ background: seatColor(p.seat) }} /><span className="truncate font-medium">{p.name}</span>{p.isNpc && <Bot className="size-4 shrink-0 text-muted" aria-label="电脑玩家" />}{p.isHuman && <UserRound className="size-4 shrink-0 text-muted" aria-label="真人" />}</span>
                   {(p.model || p.everDelegated) && <span className="block truncate pl-4 text-xs text-muted">{[p.model, p.everDelegated && '掉过线'].filter(Boolean).join('，')}</span>}
                 </td>
                 {s && [s.wins, s.plays, s.bluffs, s.bluffsSafe, `${s.callsRight}/${s.calls}`, s.faced, s.chats].map((v, i) => <td key={i} className={cn(cell, i === 0 && 'font-semibold text-moon')}>{v}</td>)}

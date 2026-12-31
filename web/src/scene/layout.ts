@@ -12,7 +12,7 @@ const TALL_ANGLES: Record<number, number[]> = { 1: [0], 2: [-40, 40], 3: [-144, 
 
 /** 自己坐在桌边时：自己在最前面（180 度），对手绕着桌子排开 */
 const SELF_ANGLES: Record<number, number[]> = { 1: [180], 2: [180, 0], 3: [180, -56, 56], 4: [180, -90, 0, 90] };
-const SELF_TALL_ANGLES: Record<number, number[]> = { 1: [180], 2: [180, 0], 3: [180, -40, 40], 4: [180, -72, 0, 72] };
+const SELF_TALL_ANGLES: Record<number, number[]> = { 1: [180], 2: [180, 0], 3: [180, -40, 40], 4: [180, -44, 0, 44] };
 
 export const isTall = (aspect: number) => aspect < 0.95;
 
@@ -57,7 +57,7 @@ export const SUIT_POS = new THREE.Vector3(0, 0.80, -1.02);
 
 /** 自己坐在桌边时，正后方有人，展示牌让到一旁 */
 export const suitPos = (count: number, self: boolean, tall: boolean): THREE.Vector3 =>
-  !self || count === 3 ? SUIT_POS : tall ? new THREE.Vector3(-0.98, 0.98, -1.32) : new THREE.Vector3(-1.32, 0.86, -1.42);
+  !self ? SUIT_POS : tall ? new THREE.Vector3(0, 3.45, -3.2) : count === 3 ? SUIT_POS : new THREE.Vector3(-1.32, 0.86, -1.42);
 
 /** 自己的蚀盘：放在右手边，不和手牌挤在一起 */
 export const selfDialPos = (tall: boolean) => (tall ? new THREE.Vector3(1.02, 0.03, 1.42) : new THREE.Vector3(1.50, 0.03, 1.22));
@@ -88,7 +88,7 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export function shots(aspect: number, self = false) {
   const tall = THREE.MathUtils.clamp((1.35 - aspect) / 0.9, 0, 1);
   const mix = (a: number, b: number) => a + (b - a) * tall;
-  const wide: Shot | null = self ? { pos: v(0, mix(2.75, 4.9), mix(5.5, 8.4)), look: v(0, mix(0.98, 0.55), mix(-0.85, -0.55)), fov: mix(49, 56) } : null;
+  const wide: Shot | null = self ? { pos: v(0, mix(2.75, 4.9), mix(5.5, 8.4)), look: v(0, mix(0.98, 0.78), mix(-0.85, -0.55)), fov: mix(49, 57) } : null;
   return {
     wide: wide ?? { pos: v(0, mix(2.95, 6.3), mix(8.3, 13.2)), look: v(0, mix(0.98, 0.85), mix(-0.25, 0)), fov: mix(41, 49) } as Shot,
     call: { pos: v(0, mix(2.9, 4.4), mix(5.6, 8.6)), look: v(0, mix(0.6, 0.9), 0), fov: mix(38, 48) } as Shot,

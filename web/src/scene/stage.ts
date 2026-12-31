@@ -86,6 +86,8 @@ export class Stage {
   private suitFace: string | null = null;
   /** 自己坐在几号；观战时为 null */
   private self: number | null = null;
+  /** 开局会重新排座：下一局自己坐几号 */
+  nextSelf: number | null = null;
   private suitHome = SUIT_POS.clone();
   /** 镜头不在桌边时，自己的手牌先收下去 */
   private tuck = 0;
@@ -441,7 +443,7 @@ export class Stage {
     const d = e.data as Record<string, any>;
     switch (e.type) {
       case 'game_start': {
-        this.setSeats(d.seats as number[]);
+        this.setSeats(d.seats as number[], this.nextSelf);
         this.clearCards();
         this.sanctum.dim = 1;
         for (const s of this.seats.values()) {
