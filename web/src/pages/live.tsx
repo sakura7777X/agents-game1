@@ -172,7 +172,7 @@ function Table({ source, back, live, events, clockOffset, now, offline, god, set
     <main className="flex h-dvh flex-col overflow-hidden bg-background lg:flex-row">
       <section className={cn('relative shrink-0 overflow-hidden bg-[radial-gradient(ellipse_at_50%_30%,#241a2c,#090a14_70%)] lg:h-full lg:flex-1', panel && !playing ? 'h-[62dvh]' : 'h-dvh')}>
         {flat
-          ? <FlatTable tags={tags} />
+          ? <FlatTable tags={tags} playing={playing} />
           : <TableScene live={live} events={events} clockOffset={clockOffset} onCue={onCue} onUnsupported={onUnsupported} tags={tags} onStage={(s) => { stage.current = s; s?.setPicked(picked); }} {...(me?.alive ? { onCard: tap, onFlick: flick } : {})} />}
 
         <header className="pointer-events-none absolute inset-x-0 top-0 flex items-start gap-2 bg-gradient-to-b from-black/60 to-transparent p-3 pt-[max(.75rem,env(safe-area-inset-top))] pb-8 *:pointer-events-auto">
@@ -302,10 +302,10 @@ function Status({ source, back, onRun, live, seconds, lastCards, winner }: { sou
 }
 
 /** 浏览器放不了三维画面时的朴素版本，信息一样全 */
-function FlatTable({ tags }: { tags: { seat: number; node: ReactNode }[] }) {
+function FlatTable({ tags, playing }: { tags: { seat: number; node: ReactNode }[]; playing: boolean }) {
   return (
-    <div className="absolute inset-0 grid grid-cols-2 place-content-center place-items-center gap-x-6 gap-y-12 px-6">
-      <img src="/eclipse.svg" alt="" className="col-span-2 size-28 animate-fade" />
+    <div className={cn('absolute inset-0 grid place-items-center gap-y-10 px-3', playing ? 'grid-cols-3 content-start pt-28 sm:pt-20' : 'grid-cols-2 place-content-center gap-x-6 px-6')}>
+      <img src="/eclipse.svg" alt="" className={cn('size-28 animate-fade', playing ? 'col-span-3' : 'col-span-2')} />
       {tags.map((t) => <div key={t.seat}>{t.node}</div>)}
     </div>
   );
