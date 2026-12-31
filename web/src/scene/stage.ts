@@ -1,14 +1,16 @@
 // 导演：把一条条公开消息变成动画和运镜。不碰 DOM，文字由外面的界面根据 cue 显示。
 import * as THREE from 'three';
-import type { HostView, PublicView } from '../../../src/engine/views.ts';
+import type { HostView, PlayerView, PublicView } from '../../../src/engine/views.ts';
 import type { LiveEvent } from '../../../src/room/model.ts';
 import type { Assets } from './assets.ts';
 import { Card, CardFactory, faceOf, type CardLike } from './cards.ts';
 import { Dial } from './dial.ts';
 import { Figure, STYLES } from './figures.ts';
-import { CARD_H, CARD_W, DECK_POS, dialPos, flat, handSlot, isTall, pileSlot, polar, seatAngle, shots, SUIT_POS, type Shot, type Shots } from './layout.ts';
+import { CARD_H, CARD_W, DECK_POS, dialPos, flat, handSlot, isTall, pileSlot, polar, seatAngle, selfDialPos, selfHandSlot, shots, suitPos, SUIT_POS, type Shot, type Shots } from './layout.ts';
+import { Mirror } from './mirror.ts';
+import { Sigil } from './sigil.ts';
 import { Post } from './post.ts';
-import { buildEnvironment, buildTable, Sanctum, seeded } from './sanctum.ts';
+import { buildEnvironment, buildTable, Sanctum, seeded, SUN_DIR, WATER_Y } from './sanctum.ts';
 import { inOut, inQuad, linear, out, outBack, outExpo, Timeline } from './timeline.ts';
 
 export { STYLES };
@@ -30,6 +32,8 @@ export type Cue =
 
 interface RoundData { round: number; suit: CardLike['kind']; starter: number; devil: boolean; alive: number[] }
 interface RevealData { caller: number; accused: number; cards: CardLike[]; verdict: 'lie' | 'truth' | 'devil'; queue: number[] }
+/** 观众看到公开信息，没上桌的房主能看全部手牌，坐在桌上的人多看到自己的手牌 */
+export type AnyView = PublicView | HostView | PlayerView;
 interface SeatStage { seat: number; angle: number; figure: Figure; dial: Dial; hand: Card[]; lamp: THREE.PointLight; arc: THREE.Mesh }
 
 /** 落后超过这么多毫秒就不再逐个演，直接跳到最新局面 */
@@ -61,9 +65,12 @@ export class Stage {
   private rimAngle = 0;
   private readonly shock: THREE.Mesh;
   private readonly embers: Embers;
+  private readonly mirrors: { table: Mirror; water: Mirror } | null;
+  private frame = 0;
+  private readonly sigil: Sigil;
   private pile: Card[] = [];
   private last: { seat: number; cards: Card[] } | null = null;
-  private view: PublicView | HostView | null = null;
+  private view: AnyView | null = null;
   private devil = false;
   private queue: LiveEvent[] = [];
   private busy = false;
@@ -72,11 +79,22 @@ export class Stage {
   private tall = false;
   private shots: Shots = shots(1.6);
   private readonly cam: Shot = { pos: this.shots.wide.pos.clone(), look: this.shots.wide.look.clone(), fov: 37 };
-  private shot: 'wide' | 'call' | 'reveal' | 'face' | 'winner' = 'wide';
+  private shot: 'wide' | 'call' | 'reveal' | 'face' | 'own' | 'winner' = 'wide';
   private shotAngle = 0;
   private orbit = 1;
   private shake = 0;
   private suitFace: string | null = null;
+  /** 自己坐在几号；观战时为 null */
+  private self: number | null = null;
+  private suitHome = SUIT_POS.clone();
+  /** 镜头不在桌边时，自己的手牌先收下去 */
+  private tuck = 0;
+  private hovered: number | null = null;
+  private picked: readonly number[] = [];
+  private dragging: { i: number; x: number; y: number } | null = null;
+  private pointer = { x: 0, y: 0 };
+  /** 刚刚决定打出去的几张，等服务器确认后照着演 */
+  private played: number[] | null = null;
 
   constructor(o: StageOptions) {
     this.renderer = o.renderer;
@@ -88,8 +106,19 @@ export class Stage {
     scene.environment = buildEnvironment(renderer);
     scene.environmentIntensity = 0.34;
     this.factory = new CardFactory(o.assets);
-    this.sanctum = new Sanctum(o.assets, o.high);
-    scene.add(this.sanctum, buildTable(o.assets));
+    // 手机上不做倒影，省电也不发烫
+    const reflect = o.high ? { table: { value: null as THREE.Texture | null }, tableMatrix: { value: new THREE.Matrix4() }, water: { value: null as THREE.Texture | null }, waterMatrix: { value: new THREE.Matrix4() }, on: { value: 1 } } : null;
+    this.sanctum = new Sanctum(o.assets, o.high, reflect);
+    const table = buildTable(o.assets, reflect);
+    scene.add(this.sanctum, table);
+    this.mirrors = reflect && { table: new Mirror(0, 1024, [table]), water: new Mirror(WATER_Y, 640, [this.sanctum.water, ...this.sanctum.sprites]) };
+    if (reflect && this.mirrors) {
+      reflect.table.value = this.mirrors.table.target.texture;
+      reflect.water.value = this.mirrors.water.target.texture;
+      reflect.tableMatrix.value = this.mirrors.table.matrix;
+      reflect.waterMatrix.value = this.mirrors.water.matrix;
+      this.reflectOn = reflect.on;
+    }
     this.sanctum.dim = 1;
 
     // 主光从正上方打在桌面，日食在背后勾出轮廓，前面一点冷光托住暗部
@@ -128,10 +157,13 @@ export class Stage {
     this.shock = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 128, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffa85a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     this.shock.position.y = 0.012;
     scene.add(this.shock);
+    this.sigil = new Sigil(o.assets.scene.noise);
+    scene.add(this.sigil);
+    this.mirrors?.table.skip(this.sigil);
     this.embers = new Embers(o.assets.scene.glow);
     scene.add(this.embers);
 
-    this.post = new Post(renderer, scene, this.camera, o.width * o.ratio, o.height * o.ratio, o.high ? 4 : 2);
+    this.post = new Post(renderer, scene, this.camera, o.width * o.ratio, o.height * o.ratio, o.high ? 4 : 2, o.high ? 26 : 12);
     this.setSize(o.width, o.height, o.ratio);
   }
 
@@ -141,7 +173,7 @@ export class Stage {
     this.post.setSize(w, h, ratio);
     this.aspect = w / h;
     this.camera.aspect = this.aspect;
-    this.shots = shots(this.aspect);
+    this.shots = shots(this.aspect, this.self !== null);
     if (isTall(this.aspect) !== this.tall) {
       this.tall = isTall(this.aspect);
       const list = [...this.seats.keys()];
@@ -155,20 +187,32 @@ export class Stage {
     this.cam.pos.copy(now.pos);
     this.cam.look.copy(now.look);
     this.cam.fov = now.fov;
+    const mine = this.mine;
+    if (mine && !this.busy) this.placeHand(mine);
   }
 
   // ---------- 座位 ----------
 
-  setSeats(list: readonly number[]): void {
-    if ([...this.seats.keys()].join() === list.join()) return;
+  setSeats(list: readonly number[], self: number | null = this.self): void {
+    if ([...this.seats.keys()].join() === list.join() && self === this.self) return;
     this.clearSeats();
+    if (self !== this.self) {
+      this.self = self;
+      this.shots = shots(this.aspect, self !== null);
+      this.cut('wide');
+    }
+    const at = self === null ? -1 : list.indexOf(self);
+    this.suitHome = suitPos(list.length, at >= 0, this.tall);
+    this.suitCard.position.copy(this.suitHome);
+    this.suitGlow.position.copy(this.suitHome).add(new THREE.Vector3(0, 0, -0.12));
+    this.suitLight.position.copy(this.suitHome).add(new THREE.Vector3(0, 0.1, 0.75));
     list.forEach((seat, i) => {
-      const angle = seatAngle(i, list.length, this.tall);
+      const angle = seatAngle(i, list.length, this.tall, at);
       const figure = new Figure(this.assets, seat - 1);
       figure.position.copy(polar(angle, 3.42));
       figure.rotation.y = -angle;
       const dial = new Dial(this.assets);
-      dial.position.copy(dialPos(angle));
+      dial.position.copy(seat === self ? selfDialPos(this.tall) : dialPos(angle));
       dial.rotation.y = Math.PI - angle;
       const lamp = new THREE.PointLight(figure.style.glow, 0, 1.75, 1.3);
       // 照得到脸，照不到桌面，否则桌上会多出一团反光
@@ -188,6 +232,7 @@ export class Stage {
   }
 
   private seat(n: number): SeatStage | undefined { return this.seats.get(n); }
+  private get mine(): SeatStage | undefined { return this.self === null ? undefined : this.seats.get(this.self); }
 
   /** 座位在屏幕上的位置（0–1），给名牌和气泡用 */
   project(seat: number, out: { x: number; y: number; behind: boolean }): typeof out {
@@ -200,11 +245,11 @@ export class Stage {
   /** 没有动画要演了 */
   get idle(): boolean { return !this.busy && this.queue.length === 0; }
 
-  get focus(): 'table' | 'close' { return this.shot === 'face' || this.shot === 'winner' ? 'close' : 'table'; }
+  get focus(): 'table' | 'close' { return this.shot === 'face' || this.shot === 'own' || this.shot === 'winner' ? 'close' : 'table'; }
 
   // ---------- 直接摆成某个局面 ----------
 
-  sync(view: PublicView | HostView): void {
+  sync(view: AnyView): void {
     this.queue = [];
     this.timeline.flush();
     this.clearCards();
@@ -253,16 +298,81 @@ export class Stage {
     for (const s of this.seats.values()) s.hand = [];
   }
 
+  /** 手里第 i 张该在哪儿：别人的悬在桌沿，自己的浮在眼前 */
+  private slot(s: SeatStage, i: number, n: number): { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number } {
+    return s.seat === this.self ? selfHandSlot(this.shots.wide, this.aspect, i, n) : { ...handSlot(s.angle, i, n), scale: 1 };
+  }
+
   private placeHand(s: SeatStage): void {
     s.hand.forEach((c, i) => {
-      const slot = handSlot(s.angle, i, s.hand.length);
+      const slot = this.slot(s, i, s.hand.length);
       c.position.copy(slot.pos);
       c.quaternion.copy(slot.quat);
+      c.scale.setScalar(slot.scale);
+      c.want.bob = HAND_BOB;
     });
   }
 
+  // ---------- 自己的手牌 ----------
+
+  /** 屏幕上的一点（0–1）落在自己哪张牌上；没有则为 null */
+  pick(x: number, y: number): number | null {
+    const { mine } = this;
+    if (!mine || this.tuck > 0.5) return null;
+    ray.setFromCamera(tmp2.set(x * 2 - 1, 1 - y * 2), this.camera);
+    let best: number | null = null;
+    let near = Infinity;
+    mine.hand.forEach((c, i) => {
+      const hit = ray.intersectObject(c.hit, false)[0];
+      if (hit && hit.distance < near) { near = hit.distance; best = i; }
+    });
+    return best;
+  }
+
+  /** 鼠标停在哪张、选中了哪几张、正拖着哪张 */
+  setHover(i: number | null, x = 0.5, y = 0.5): void { this.hovered = i; this.pointer = { x, y }; }
+  setPicked(list: readonly number[]): void { this.picked = list; }
+  /** dx、dy 是拖动的距离，按屏幕高度的比例 */
+  setDrag(drag: { i: number; dx: number; dy: number } | null): void {
+    if (!drag) { this.dragging = null; return; }
+    const slot = selfHandSlot(this.shots.wide, this.aspect, 0, 1);
+    const tall = (2 * 2.3 * Math.tan((this.shots.wide.fov * Math.PI) / 360)) / slot.scale;
+    this.dragging = { i: drag.i, x: drag.dx * tall, y: -drag.dy * tall };
+  }
+  /** 决定打出去的牌（从 0 数），等 play 消息到了就照着飞出去 */
+  commit(list: readonly number[]): void { this.played = [...list]; }
+  get handSize(): number { return this.mine?.hand.length ?? 0; }
+
+  private poseOwnHand(dt: number): void {
+    const { mine } = this;
+    const away = this.shot !== 'wide' || this.focus === 'close';
+    this.tuck += ((away ? 1 : 0) - this.tuck) * Math.min(1, dt * (away ? 5 : 3.2));
+    if (!mine) return;
+    mine.hand.forEach((c, i) => {
+      const held = this.dragging?.i === i;
+      const chosen = this.picked.includes(i);
+      const hover = this.hovered === i && !this.dragging;
+      const w = c.want;
+      w.bob = held ? 0 : HAND_BOB;
+      w.lift = (chosen ? 0.30 : 0) + (hover ? 0.10 : 0) - this.tuck * 2.2;
+      w.near = (chosen ? 0.05 : 0) + (hover || held ? 0.16 : 0);
+      w.tiltY = hover ? (this.pointer.x - 0.5) * 0.7 : 0;
+      w.tiltX = hover ? (this.pointer.y - 0.5) * 0.5 : 0;
+      w.aura = chosen || held ? 0.62 : hover ? 0.30 : 0;
+      w.dragX = held ? this.dragging!.x : 0;
+      w.dragY = held ? this.dragging!.y : 0;
+      c.auraColor = this.cardOf(i)?.mark ? 0xff4a28 : 0xffb45a;
+      c.visible = this.tuck < 0.97;
+    });
+  }
+
+  private cardOf(i: number): CardLike | null {
+    const { view } = this;
+    return view && 'me' in view ? view.me.hand[i] ?? null : null;
+  }
+
   /** 上帝视角：手牌贴上真的牌面；关掉就换回牌背 */
-  setView(view: PublicView | HostView): void {
+  setView(view: AnyView): void {
     this.view = view;
     if (!this.busy && this.queue.length === 0) this.paintHands();
   }
@@ -270,10 +380,12 @@ export class Stage {
   private paintHands(): void {
     const { view } = this;
     if (!view) return;
-    const hands = 'hands' in view ? view.hands : null;
+    const hands: Record<number, CardLike[]> | null = 'hands' in view ? view.hands : 'me' in view ? { [view.me.seat]: view.me.hand } : null;
     for (const s of this.seats.values()) {
       const hand = hands?.[s.seat];
-      s.hand.forEach((c, i) => c.setFace(hand && hand.length === s.hand.length ? faceOf(hand[i] ?? null, view.mode === 'devil') : 'back'));
+      // 自己刚打出去的牌还没演完，手牌先保持原样
+      if (s.seat === this.self && hand && hand.length !== s.hand.length) continue;
+      s.hand.forEach((c, i) => c.setFace(hand && hand.length === s.hand.length ? faceOf(hand[i] ?? null, view.devil, view.suit) : 'back', s.seat === this.self));
     }
   }
 
@@ -291,12 +403,13 @@ export class Stage {
   private tint(suit: CardLike['kind']): void {
     const color = { sun: 0xff9a3c, star: 0x5fd6d0, moon: 0x9fb6ff, nyx: 0xffffff, hemera: 0xffffff }[suit];
     (this.suitGlow.material as THREE.SpriteMaterial).color.set(color);
+    this.sigil.tint.set(color);
     this.suitLight.color.set(color).lerp(new THREE.Color(0xffffff), 0.55);
   }
 
   // ---------- 演出 ----------
 
-  enqueue(events: readonly LiveEvent[], view: PublicView | HostView | null): void {
+  enqueue(events: readonly LiveEvent[], view: AnyView | null): void {
     if (view) this.view = view;
     this.queue.push(...events.filter((e) => ACTS.has(e.type)));
     void this.pump();
@@ -357,6 +470,7 @@ export class Stage {
     // 桌上所有的牌收回中央
     const old = [...this.loose];
     if (old.length > 0) {
+      for (const c of old) c.rest();
       await Promise.all(old.map((c, i) => this.fly(c, DECK_POS.clone().setY(0.03 + (i % 20) * 0.011), flat(0), 0.55, i * 0.012, 0.35)));
     }
     this.clearCards();
@@ -388,8 +502,12 @@ export class Stage {
         c.position.copy(DECK_POS).setY(0.03 + (20 - i * turn.length - j) * 0.011);
         c.quaternion.copy(flat(0));
         s.hand.push(c);
-        const slot = handSlot(s.angle, i, 5);
-        jobs.push(this.fly(c, slot.pos, slot.quat, 0.62, 0.15 + (i * turn.length + j) * 0.066, 0.75));
+        const slot = this.slot(s, i, 5);
+        const own = s.seat === this.self;
+        // 自己的牌在飞过来的路上翻面，一到眼前就看得见
+        const card = own && this.view && 'me' in this.view && this.view.round === d.round ? this.view.me.hand[i] ?? null : null;
+        if (card) c.setFace(faceOf(card, d.devil, d.suit), true);
+        jobs.push(this.fly(c, slot.pos, slot.quat, own ? 0.95 : 0.62, 0.15 + (i * turn.length + j) * 0.066, own ? 0.35 : 0.75, 0, slot.scale).then(() => { c.want.bob = HAND_BOB; }));
       });
     }
     await Promise.all(jobs);
@@ -402,23 +520,55 @@ export class Stage {
     this.restSeats(seat);
     this.onCue({ type: 'play', seat, count, left });
     if (this.last) this.pile.push(...this.last.cards);
-    // 抽走哪几张只是演出，和真实位置无关
-    const cards = Array.from({ length: Math.min(count, s.hand.length) }, () => s.hand.splice(Math.floor(s.hand.length / 2), 1)[0] as Card);
-    for (const c of cards) c.setFace('back');
+    const own = seat === this.self;
+    // 别人抽走哪几张只是演出，和真实位置无关；自己打的要对得上
+    const which = own ? this.whichPlayed(s.hand.length, count) : null;
+    const cards = which
+      ? which.toSorted((a, b) => b - a).map((i) => s.hand.splice(i, 1)[0] as Card).reverse()
+      : Array.from({ length: Math.min(count, s.hand.length) }, () => s.hand.splice(Math.floor(s.hand.length / 2), 1)[0] as Card);
+    if (own) { this.picked = []; this.hovered = null; this.dragging = null; }
+    else for (const c of cards) c.setFace('back');
+    for (const c of cards) { c.rest(); c.visible = true; }
+    // 先从手里浮起来，停一下，再甩到桌上
+    await Promise.all(cards.map((c, i) => {
+      const up = c.position.clone();
+      if (own) up.addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(c.quaternion), 0.46).add(new THREE.Vector3((i - (cards.length - 1) / 2) * 0.12, 0, -0.75));
+      else up.add(polar(s.angle, -0.22, 0.42)).addScaledVector(new THREE.Vector3(Math.cos(s.angle), 0, Math.sin(s.angle)), -(i - (cards.length - 1) / 2) * 0.34);
+      c.want.aura = 0.7;
+      c.auraColor = s.figure.style.glow;
+      return this.fly(c, up, c.quaternion.clone(), 0.34, i * 0.05, 0);
+    }));
     this.last = { seat, cards };
     const rand = seeded(this.pile.length * 97 + seat * 13 + (this.view?.round ?? 0) * 7);
     const toward = polar(s.angle, 0.17);
     const jobs = cards.map((c, i) => {
       const slot = pileSlot(this.pile.length + i, rand);
       slot.pos.multiplyScalar(0.75).add(toward).setY(0.012 + (this.pile.length + i) * 0.0105);
-      return this.fly(c, slot.pos, slot.quat, 0.66, i * 0.13, 0.55, 1);
+      return this.fly(c, slot.pos, slot.quat, own ? 0.62 : 0.5, i * 0.11, own ? 0.5 : 0.35, 1).then(() => { c.want.aura = 0; this.land(c, s.figure.style.glow); });
     });
+    if (own) for (const c of cards) void this.timeline.wait(0.75 + cards.length * 0.11).then(() => c.setFace('back'));
     s.hand.forEach((c, i) => {
-      const slot = handSlot(s.angle, i, s.hand.length);
-      jobs.push(this.fly(c, slot.pos, slot.quat, 0.5, 0.18, 0));
+      const slot = this.slot(s, i, s.hand.length);
+      jobs.push(this.fly(c, slot.pos, slot.quat, 0.5, 0.18, 0, 0, slot.scale));
     });
     await Promise.all(jobs);
     this.shake = Math.max(this.shake, 0.05 * count);
+  }
+
+  /** 自己打出去的是哪几张：先信刚才点的，再和剩下的手牌对一遍 */
+  private whichPlayed(size: number, count: number): number[] {
+    const sent = this.played;
+    this.played = null;
+    if (sent && sent.length === count && sent.every((i) => i < size)) return sent;
+    return Array.from({ length: Math.min(count, size) }, (_, i) => Math.floor((size - count) / 2) + i);
+  }
+
+  /** 牌拍在桌上：一圈光和几点火星 */
+  private land(c: Card, color: number): void {
+    this.shake = Math.max(this.shake, 0.07);
+    this.embers.burst(c.position.clone().setY(0.05), color, 14, 0.55);
+    this.ripple(c.position, color);
+    this.sigil.strike(0.55);
   }
 
   private async call(caller: number, accused: number): Promise<void> {
@@ -431,11 +581,14 @@ export class Stage {
       b.figure.attention = 0.8;
     }
     this.shake = 0.30;
+    this.sigil.tint.set(0xff4a2c);
+    this.sigil.strike(1);
     void this.flash(0.22, 0xffc27a, 0.5);
     void this.timeline.tween(0.9, (k) => { this.sanctum.dim = 1 - 0.45 * k; });
     this.move('call', 1.1);
     await this.timeline.wait(1.2);
     // 上一手的牌先浮起来，别人只能看到牌背
+    for (const c of this.last?.cards ?? []) { c.want.bob = 0.02; c.want.aura = 0.35; c.auraColor = 0xffa050; }
     await Promise.all((this.last?.cards ?? []).map((c, i, all) => this.fly(c, this.revealSlot(i, all.length).pos.add(new THREE.Vector3(0, -0.32, 0)), this.revealSlot(i, all.length).back, 1.1, i * 0.08, 0.2)));
   }
 
@@ -463,7 +616,7 @@ export class Stage {
       const card = d.cards[i] ?? null;
       const slot = this.revealSlot(i, cards.length);
       const q = new THREE.Quaternion();
-      c.setFace(faceOf(card, this.devil));
+      c.setFace(faceOf(card, this.devil, this.suitFace));
       await t.tween(0.46, (k) => {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI * (1 - k));
         c.quaternion.copy(slot.front).multiply(q);
@@ -500,7 +653,7 @@ export class Stage {
     void this.dropReveal();
     this.restSeats(seat);
     s.figure.lookTarget = 0;
-    this.move('face', 1.25, s.angle);
+    this.move(seat === this.self ? 'own' : 'face', 1.25, s.angle);
     void t.tween(1.2, (k) => { this.sanctum.dim = 0.55 - 0.33 * k; this.key.intensity = KEY * (1 - 0.62 * k); });
     s.dial.setGlow(slot, 0);
     const from = s.dial.needleRotation.y;
@@ -545,6 +698,7 @@ export class Stage {
       void t.tween(1.9, (k) => s.figure.burn(k), linear);
       void t.tween(1.5, (k) => s.figure.dropMask(k), linear, 0.35);
       // 手里的牌散落在自己面前
+      for (const c of s.hand) c.rest();
       s.hand.forEach((c, i) => void this.fly(c, polar(s.angle + (i - (s.hand.length - 1) / 2) * 0.10, 2.22, 0.02 + i * 0.011), flat(-s.angle + (i - 2) * 0.35), 0.7, 0.15 + i * 0.05, 0.05));
       await t.wait(2.0);
       dial.light.color.set(0xffe2b8);
@@ -573,6 +727,7 @@ export class Stage {
     if (!this.last) return;
     const { cards } = this.last;
     this.last = null;
+    for (const c of cards) c.rest();
     const faceUp = flat(0).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI));
     await Promise.all(cards.map((c, i) => this.fly(c, new THREE.Vector3((i - (cards.length - 1) / 2) * 0.30, 0.03 + (this.pile.length + i) * 0.0105, 0.42 - i * 0.02), faceUp, 0.8, i * 0.05, 0)));
     this.pile.push(...cards);
@@ -588,6 +743,7 @@ export class Stage {
     s.figure.lookTarget = 0;
     void this.timeline.tween(1.2, (k) => { this.suitLight.intensity = SUIT_LIGHT * (1 - k); (this.suitGlow.material as THREE.SpriteMaterial).opacity = 0.3 * (1 - k); });
     void this.timeline.tween(0.6, (k) => { this.suitCard.rotation.y = k * Math.PI / 2; }, inQuad).then(() => { this.suitCard.visible = false; this.suitFace = null; });
+    for (const c of s.hand) c.rest();
     s.hand.forEach((c, i) => void this.fly(c, polar(s.angle, 2.05, 0.02 + i * 0.011), flat(-s.angle + (i - 2) * 0.28), 1.0, i * 0.06, 0.1));
     void this.timeline.tween(2.6, (k) => s.figure.crownWith(this.assets.scene.corona, k), out, 0.9);
     this.move('winner', 2.4, s.angle);
@@ -620,12 +776,14 @@ export class Stage {
     void this.timeline.tween(1.6, (k) => { if (!s.figure.gone) s.figure.attention = Math.max(s.figure.attention, base + Math.sin(k * Math.PI) * 0.7 * (1 - k)); }, linear);
   }
 
-  private fly(c: Card, pos: THREE.Vector3, quat: THREE.Quaternion, dur: number, delay = 0, arc = 0.4, spin = 0): Promise<void> {
+  private fly(c: Card, pos: THREE.Vector3, quat: THREE.Quaternion, dur: number, delay = 0, arc = 0.4, spin = 0, scale = 1): Promise<void> {
+    let s0 = 1;
     let p0: THREE.Vector3 | null = null;
     const q0 = new THREE.Quaternion();
     const extra = new THREE.Quaternion();
     return this.timeline.tween(dur, (k) => {
-      if (!p0) { p0 = c.position.clone(); q0.copy(c.quaternion); }
+      if (!p0) { p0 = c.position.clone(); q0.copy(c.quaternion); s0 = c.scale.x; }
+      c.scale.setScalar(s0 + (scale - s0) * k);
       c.position.lerpVectors(p0, pos, k);
       c.position.y += Math.sin(k * Math.PI) * arc;
       c.quaternion.slerpQuaternions(q0, quat, k);
@@ -638,6 +796,22 @@ export class Stage {
     return this.timeline.tween(dur, (k) => { this.post.u.uFlash.value = power * (this.calm ? 0.25 : 1) * (1 - k); }, out);
   }
 
+  /** 桌面上一圈圈散开的光，循环用这几个 */
+  private readonly ripples: THREE.Mesh[] = [];
+  private rippleNext = 0;
+  private ripple(at: THREE.Vector3, color: number, size = 0.75): void {
+    if (this.ripples.length < 5) {
+      const made = new THREE.Mesh(new THREE.RingGeometry(0.90, 1, 72, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      this.scene.add(made);
+      this.ripples.push(made);
+    }
+    const ring = this.ripples[this.rippleNext++ % this.ripples.length] as THREE.Mesh;
+    const m = ring.material as THREE.MeshBasicMaterial;
+    m.color.set(color);
+    ring.position.set(at.x, 0.013, at.z);
+    void this.timeline.tween(0.8, (k) => { ring.scale.setScalar(0.12 + size * k); m.opacity = 0.75 * (1 - k) ** 1.6; }, outExpo, 0, ring);
+  }
+
   private shockwave(at: THREE.Vector3): void {
     this.shock.position.set(at.x, 0.014, at.z);
     const m = this.shock.material as THREE.MeshBasicMaterial;
@@ -647,13 +821,14 @@ export class Stage {
   // ---------- 镜头 ----------
 
   private target(): Shot {
+    if (this.shot === 'own') return this.shots.own(selfDialPos(this.tall));
     const s = this.shots[this.shot];
     return typeof s === 'function' ? s(this.shotAngle) : s;
   }
 
   private move(to: typeof this.shot, dur: number, angle = 0): void {
     // 特写时把展示牌收起来，免得挡住人
-    const small = to === 'face' || to === 'winner';
+    const small = to === 'face' || to === 'own' || to === 'winner';
     if (small !== this.suitTucked) {
       this.suitTucked = small;
       const s0 = this.suitCard.scale.x;
@@ -669,10 +844,12 @@ export class Stage {
       this.cam.pos.y += Math.sin(k * Math.PI) * 0.35;
       this.cam.look.lerpVectors(a.look, b.look, k);
       this.cam.fov = a.fov + (b.fov - a.fov) * k;
-      this.orbit = to === 'wide' ? k : 0.25;
+      this.orbit = to === 'wide' ? k * this.sway : 0.25;
     }, inOut, 0, this.cam);
   }
 
+  /** 自己在打牌时镜头少晃，免得牌点不准 */
+  private get sway(): number { return this.self === null ? 1 : 0.22; }
   private suitTucked = false;
   private scaleSuit(k: number): void {
     this.suitCard.scale.setScalar(k);
@@ -681,7 +858,7 @@ export class Stage {
   }
 
   private cut(to: typeof this.shot, angle = 0): void {
-    this.suitTucked = to === 'face' || to === 'winner';
+    this.suitTucked = to === 'face' || to === 'own' || to === 'winner';
     this.scaleSuit(this.suitTucked ? 0.001 : SUIT_SCALE);
     this.shot = to;
     this.shotAngle = angle;
@@ -689,7 +866,7 @@ export class Stage {
     this.cam.pos.copy(b.pos);
     this.cam.look.copy(b.look);
     this.cam.fov = b.fov;
-    this.orbit = to === 'wide' ? 1 : 0.25;
+    this.orbit = to === 'wide' ? this.sway : 0.25;
   }
 
   /** 出图检查用：把镜头固定在任意位置 */
@@ -708,16 +885,26 @@ export class Stage {
     this.timeline.update(dt);
     this.sanctum.update(time);
     this.embers.update(dt);
+    const heat = Math.min(1, (this.pile.length + (this.last?.cards.length ?? 0)) / 12);
+    this.sigil.want = this.suitFace && this.focus === 'table' ? 0.55 + 0.75 * heat : 0.12;
+    this.sigil.update(time, dt, this.sanctum.dim);
     for (const s of this.seats.values()) {
       s.figure.update(time, dt);
       s.dial.spin(dt);
       (s.arc.material as THREE.MeshBasicMaterial).opacity += ((s.figure.gone || this.focus === 'close' ? 0 : Math.min(1, s.figure.attention)) - (s.arc.material as THREE.MeshBasicMaterial).opacity) * Math.min(1, dt * 5);
       s.lamp.intensity += ((s.figure.gone ? 0 : 0.2 + s.figure.attention * 1.5) - s.lamp.intensity) * Math.min(1, dt * 4);
     }
-    const close = this.focus === 'close' ? this.shotAngle : 0;
+    for (const c of this.loose) c.float(time, dt);
+    for (const s of this.seats.values()) {
+      if (s.seat !== this.self) s.hand.forEach((c, i) => { c.want.lift = s.figure.gone ? 0 : 0.03 * s.figure.attention * (1 + Math.sin(time * 1.6 + i)); });
+      // 自己不会看见自己，除非镜头转过来正对着
+      else s.figure.visible = s.figure.gone || (this.shot === 'winner' && this.camera.position.z < 2.4);
+    }
+    this.poseOwnHand(dt);
+    const close = this.focus === 'close' && this.shot !== 'own' ? this.shotAngle : 0;
     this.rimAngle += (close - this.rimAngle) * Math.min(1, dt * 3);
     for (const l of this.rims) l.position.copy(polar(this.rimAngle + (l.userData.side as number) * 1.12, 12.5, 5));
-    this.suitCard.position.y = SUIT_POS.y + Math.sin(time * 0.9) * 0.022;
+    this.suitCard.position.y = this.suitHome.y + Math.sin(time * 0.9) * 0.022;
     if (this.suitFace) this.suitCard.rotation.z = Math.sin(time * 0.5) * 0.012;
 
     // 慢慢漂的镜头，让画面一直是活的
@@ -737,23 +924,46 @@ export class Stage {
     this.camera.lookAt(look);
   }
 
+  private reflectOn: { value: number } | null = null;
+  /** 机器跟不上时关掉倒影 */
+  simplify(): void { if (this.reflectOn) this.reflectOn.value = 0; }
+
   render(dt: number): void {
+    const { renderer, scene, camera, mirrors } = this;
+    // 影子一帧只算一次，倒影和正片共用
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+    if (mirrors && this.reflectOn?.value) {
+      mirrors.table.render(renderer, scene, camera);
+      if (this.frame++ % 2 === 0) mirrors.water.render(renderer, scene, camera);
+    }
+    // 日食在屏幕上的位置；转到背后或出了画面，光束就淡掉
+    sun.copy(SUN_DIR).multiplyScalar(70).project(camera);
+    const inside = Math.max(0, 1 - Math.max(0, Math.max(Math.abs(sun.x), Math.abs(sun.y)) - 0.9) * 1.6);
+    this.post.u.uSun.value.set((sun.x + 1) / 2, (sun.y + 1) / 2, sun.z < 1 ? inside : 0);
+    this.post.u.uRays.value = 2.1 * this.sanctum.dim;
     this.post.render(this.time, dt);
   }
 
   dispose(): void {
     this.post.dispose();
+    this.mirrors?.table.dispose();
+    this.mirrors?.water.dispose();
     this.scene.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     this.renderer.dispose();
   }
 }
 
+const HAND_BOB = 0.014;
 const SUIT_SCALE = 1.3;
 const SUIT_LIGHT = 1.0;
 const DIAL_LIGHT = 0.5;
 const KEY = 34;
 const Z = new THREE.Vector3(0, 0, 1);
 const tmp = new THREE.Vector3();
+const sun = new THREE.Vector3();
+const tmp2 = new THREE.Vector2();
+const ray = new THREE.Raycaster();
 const ACTS = new Set(['game_start', 'round', 'play', 'call', 'reveal', 'face', 'fate', 'game_over', 'timeout']);
 
 /** 坐在 from 的人要把头转多少才看着 to */
