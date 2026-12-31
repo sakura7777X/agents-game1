@@ -57,7 +57,7 @@ export function NameTag({ seat, shown, seconds, active, hand, speech }: NameTagP
   return (
     <div className="flex flex-col items-center gap-1.5 pb-1">
       {speech && <Bubble key={speech.key} text={speech.text} color={color} />}
-      <div className={cn('on-scene flex max-w-32 flex-col items-center gap-1 rounded-lg px-2 py-1 text-center transition-colors duration-500 sm:max-w-44', active && 'bg-black/45', !alive && 'opacity-50')}>
+      <div className={cn('on-scene flex max-w-32 flex-col items-center gap-1 rounded-lg px-2 py-1 text-center transition-colors duration-500 sm:max-w-44', active ? 'bg-black/60' : 'bg-black/30', !alive && 'opacity-50')}>
         <span className="flex max-w-full items-center gap-1.5 text-[13px] leading-tight font-medium sm:text-sm">
           {seat.isNpc && <Bot className="size-3.5 shrink-0 text-muted" aria-label="电脑玩家" />}
           {seat.isHuman && <UserRound className="size-3.5 shrink-0 text-muted" aria-label="真人" />}

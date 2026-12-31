@@ -90,7 +90,7 @@ async function play({ page, shot }: Awaited<ReturnType<typeof open>>, who: strin
       did(`${who} 说话`);
       await page.waitForTimeout(600);
       await shot('chat');
-      await page.getByRole('button', { name: who === 'guest' ? '收起聊天' : '说话' }).click();
+      await page.getByRole('button', { name: '收起聊天' }).click();
     }
     await page.waitForTimeout(700);
   }
