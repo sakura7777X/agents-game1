@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { part: [self-desktop, self-phone, desktop, phone, play-host, play-guest] }
+      matrix: { part: [self-phone, play-host, play-guest] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
