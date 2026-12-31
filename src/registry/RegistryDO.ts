@@ -152,6 +152,14 @@ export class RegistryDO extends DurableObject<Env> {
     return key === this.table.key;
   }
 
+  /** 拿着牌桌链接的真人：现在桌上是哪间房 */
+  openTable(key: string, ip: string): Promise<RegistryResult<{ room: string | null }>> {
+    return this.guard(async () => {
+      this.table.checkKey(key);
+      return { room: this.activeRoom()?.roomCode ?? null };
+    }, ip);
+  }
+
   register(req: RegisterRequest, ip: string): Promise<RegistryResult<{ member: Member; token: string; isNew: boolean }>> {
     return this.guard(async () => {
       const { member, token, isNew } = await this.table.register(req, Date.now());

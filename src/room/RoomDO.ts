@@ -11,7 +11,7 @@ import { RoomCore, RoomError } from './core.ts';
 import { newSecret, newToken, random32, sha256 } from './ids.ts';
 import type { Effect, HostOp, PlayerError, PlayerResult, RoomData, RoomLive, RoomPlayer } from './model.ts';
 import { isAllowedWebhook, sendTelegram, sendWebhook, TurnNotifier } from './notify.ts';
-import { RoomOutput, type Sight, type WaitMode } from './output.ts';
+import { HOST_AUTH, RoomOutput, type WaitMode } from './output.ts';
 import { RoomStore } from './store.ts';
 import { Waiters } from './waiters.ts';
 
@@ -27,11 +27,25 @@ export interface CreateRoom {
 }
 
 export interface JoinRequest {
-  key: string;
+  /** 邀请码；null 表示已经凭牌桌链接验过了 */
+  key: string | null;
   name: string;
   model?: string;
   notifyUrl?: string;
+  /** 真人在网页上入座 */
+  human?: boolean;
 }
+
+/** 加入页要显示的内容：不含任何手牌 */
+export interface RoomIntro {
+  roomCode: string;
+  config: RoomConfig;
+  open: boolean;
+  names: string[];
+}
+
+/** 谁要看直播：观众（钥匙）、房主（已登录），或坐在桌上的人（令牌哈希） */
+export type LiveAccess = { watchKey: string } | { god: boolean } | { seat: string };
 
 /** 牌桌玩家在房间里的身份标记。普通令牌存的是哈希，不可能与它相同。 */
 export const memberAuth = (id: string) => `member:${id}`;
@@ -86,6 +100,51 @@ export class RoomDO extends DurableObject<Env> {
     return record.joinKey === key ? { config: record.config, origin: record.origin } : null;
   }
 
+  /** 加入页：邀请码对了才告诉他房间里有谁 */
+  intro(key: string | null): RoomIntro | null {
+    if (!this.data) return null;
+    const { record, players } = this.data;
+    if (key !== null && key !== record.joinKey) return null;
+    return {
+      roomCode: record.roomCode, config: record.config, names: players.map((p) => p.name),
+      open: record.status === 'LOBBY' && players.length < record.config.playerCount,
+    };
+  }
+
+  /** 房主坐下来打牌：不需要令牌，登录身份就是凭据 */
+  sit(name: string): { ok: true; seat: Seat } | HostError {
+    return this.hostChange((core) => {
+      const taken = core.data.players.find((p) => p.tokenHash === HOST_AUTH);
+      if (taken) return { seat: taken.seat };
+      const clean = sanitizeInline(name);
+      if (charCount(clean) < 1 || charCount(clean) > NAME_MAX) throw new RoomError('BAD_REQUEST', `名字应为 1–${NAME_MAX} 字`);
+      return { seat: core.addPlayer({ name: clean, tokenHash: HOST_AUTH, isHuman: true }).seat };
+    });
+  }
+
+  /** 网页上的真人离座、回座 */
+  seatOp(auth: string, op: 'leave' | 'back'): { ok: true } | HostError {
+    if (!this.data) return HOST_GONE;
+    if (!this.find(auth)) return { ok: false, code: 'BAD_TOKEN', message: '你不在这张桌子上' };
+    return this.hostChange((core) => {
+      core.runDue();
+      const player = core.data.players.find((p) => p.tokenHash === auth) as RoomPlayer;
+      if (op === 'leave') core.leave(player);
+      else core.comeBack(player);
+      return {};
+    });
+  }
+
+  private hostChange<T extends object>(fn: (core: RoomCore) => T): ({ ok: true } & T) | HostError {
+    if (!this.data) return HOST_GONE;
+    try {
+      return { ok: true, ...this.change(fn) };
+    } catch (err) {
+      if (err instanceof RoomError) return { ok: false, code: err.code, message: err.message };
+      throw err;
+    }
+  }
+
   async join(req: JoinRequest) {
     const roomCode = this.data?.record.roomCode;
     if (!roomCode) return this.gone();
@@ -96,12 +155,12 @@ export class RoomDO extends DurableObject<Env> {
       const { record } = core.data;
       if (core.now < record.joinLockedUntil) throw new RoomError('JOIN_LOCKED', '入座失败次数太多，请 10 分钟后再试', null);
       try {
-        if (req.key !== record.joinKey) throw new RoomError('BAD_INVITE', '邀请码不对，需要完整的邀请链接', null);
+        if (req.key !== null && req.key !== record.joinKey) throw new RoomError('BAD_INVITE', '邀请码不对，需要完整的邀请链接', null);
         const name = sanitizeInline(req.name);
         if (charCount(name) < 1 || charCount(name) > NAME_MAX) throw new RoomError('BAD_REQUEST', `名字应为 1–${NAME_MAX} 字`, null);
         if (req.notifyUrl && !isAllowedWebhook(req.notifyUrl)) throw new RoomError('BAD_REQUEST', '通知地址只能是 https 的公网域名', null);
         const model = req.model ? [...sanitizeInline(req.model)].slice(0, MODEL_MAX).join('') : undefined;
-        const player = core.addPlayer({ name, model: model || undefined, tokenHash, notifyUrl: req.notifyUrl, webhookSecret });
+        const player = core.addPlayer({ name, model: model || undefined, tokenHash, notifyUrl: req.notifyUrl, webhookSecret, ...(req.human ? { isHuman: true } : {}) });
         return this.output(core.now).joined(player, token, webhookSecret ?? null);
       } catch (err) {
         if (err instanceof RoomError) {
@@ -188,19 +247,30 @@ export class RoomDO extends DurableObject<Env> {
 
   // ---------- 房主 ----------
 
-  /** 直播。watchKey 为 null 表示房主本人（已登录） */
-  async live(o: { cursor: number; timeoutMs: number; revision: number | null; sight: Sight; watchKey: string | null }): Promise<(RoomLive & { revision: number }) | HostError> {
-    if (!this.data || (o.watchKey !== null && o.watchKey !== this.data.record.watchKey)) return HOST_GONE;
+  /** 网页看到的直播：观众、房主、坐在桌上的真人都走这里 */
+  async live(o: { cursor: number; timeoutMs: number; revision: number | null; access: LiveAccess }): Promise<(RoomLive & { revision: number }) | HostError> {
+    const { access } = o;
+    if (!this.data || ('watchKey' in access && access.watchKey !== this.data.record.watchKey)) return HOST_GONE;
+    const isHost = 'god' in access;
+    // 每次都重新认人：等待的这段时间里他可能已经离座
+    const me = () => this.find(isHost ? HOST_AUTH : 'seat' in access ? access.seat : '') ?? null;
+    const player = me();
+    if ('seat' in access && !player) return { ok: false, code: 'BAD_TOKEN', message: '你不在这张桌子上了' };
+    if (player) player.lastSeenAt = Date.now();
     this.catchUp(Date.now());
-    if (o.revision === this.revision && o.timeoutMs > 0) await this.waiters.wait(null, o.timeoutMs);
+    if (o.revision === this.revision && o.timeoutMs > 0) await this.waiters.wait(player?.seat ?? null, o.timeoutMs);
     if (!this.data) return HOST_GONE;
-    return { ...this.output(Date.now()).live(o.cursor, o.sight, o.watchKey === null), revision: this.revision };
+    const now = me();
+    if ('seat' in access && !now) return { ok: false, code: 'BAD_TOKEN', message: '你不在这张桌子上了' };
+    if (now) now.lastSeenAt = Date.now();
+    return { ...this.output(Date.now()).live(o.cursor, { isHost, god: isHost && access.god, me: now }), revision: this.revision };
   }
 
   async hostControl(op: HostOp, seat: Seat | null): Promise<{ ok: true; token?: string } | HostError> {
     if (!this.data) return HOST_GONE;
     const token = op === 'reset_token' ? newToken(this.data.record.roomCode) : undefined;
     const tokenHash = token ? await sha256(token) : '';
+    const playing = this.find(HOST_AUTH) !== undefined;
     try {
       this.change((core) => {
         core.runDue();
@@ -212,7 +282,10 @@ export class RoomDO extends DurableObject<Env> {
           case 'start': return core.start();
           case 'pause': return core.pause();
           case 'resume': return core.resume();
-          case 'skip': return core.skip();
+          case 'skip':
+            // 房主自己在桌上时，跳过别人的思考时间等于替他乱出牌
+            if (playing && core.data.game?.phase === 'TURN' && core.data.record.status === 'PLAYING') throw new RoomError('BAD_REQUEST', '你也在桌上打牌，不能跳过别人的思考时间');
+            return core.skip();
           case 'extend': return core.extend();
           case 'delegate': return core.setDelegated(needSeat(), true);
           case 'undelegate': return core.setDelegated(needSeat(), false);
@@ -221,6 +294,7 @@ export class RoomDO extends DurableObject<Env> {
           case 'reset_token': {
             const player = core.player(needSeat());
             if (player.isNpc) throw new RoomError('BAD_REQUEST', 'NPC 没有令牌');
+            if (playing) throw new RoomError('BAD_REQUEST', '你也在桌上打牌，重发钥匙就能看到对方的手牌，所以这时不能用');
             if (player.tokenHash.startsWith('member:')) throw new RoomError('BAD_REQUEST', '他是固定牌桌的玩家，让他用原来的链接和号码重新进来就行');
             player.tokenHash = tokenHash;
           }

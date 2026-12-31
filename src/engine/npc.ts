@@ -8,11 +8,22 @@ import type { Card, GameState, Move, Seat } from './types.ts';
 const TRUE_TOTAL = 8;
 const DECK = 20;
 
-export function npcDecide(s: GameState, seat: Seat, rng: Rng): Move | null {
+/** 脾气：bluff 越大越爱说谎，nerve 越大越爱质疑 */
+export interface Temper { bluff: number; nerve: number }
+const EVEN: Temper = { bluff: 1, nerve: 1 };
+/** 每个电脑玩家脾气不同，免得一桌人都一个样 */
+export const TEMPERS: readonly { name: string; temper: Temper }[] = [
+  { name: '守夜人', temper: { bluff: 0.8, nerve: 0.9 } },
+  { name: '掌灯人', temper: { bluff: 1.7, nerve: 1 } },
+  { name: '摆渡人', temper: { bluff: 1.1, nerve: 1.45 } },
+  { name: '敲钟人', temper: { bluff: 1.45, nerve: 1.25 } },
+];
+
+export function npcDecide(s: GameState, seat: Seat, rng: Rng, temper: Temper = EVEN): Move | null {
   if (s.phase !== 'TURN' || s.turn !== seat) return null;
   if (mustCall(s)) return { action: 'call' };
-  if (s.last && rng.next() < suspicion(s, seat)) return { action: 'call' };
-  return { action: 'play', cards: choose(s, seat, rng) };
+  if (s.last && rng.next() < Math.min(0.95, suspicion(s, seat) * temper.nerve)) return { action: 'call' };
+  return { action: 'play', cards: choose(s, seat, rng, temper) };
 }
 
 /** 觉得上一手在说谎的把握，0–1 */
@@ -32,7 +43,7 @@ function suspicion(s: GameState, seat: Seat): number {
   return clamp((1 - honest) * 0.62 + crowded + lastChance - fear, 0.04, 0.92);
 }
 
-function choose(s: GameState, seat: Seat, rng: Rng): number[] {
+function choose(s: GameState, seat: Seat, rng: Rng, temper: Temper): number[] {
   const hand = (s.hands[seat] ?? []).map((card, i) => ({ card, n: i + 1 }));
   const devil = hand.find((x) => isDevil(x.card, s.suit, s.devil));
   // 恶魔牌：前面有人出过、气氛正好时拿来钓鱼
@@ -41,7 +52,7 @@ function choose(s: GameState, seat: Seat, rng: Rng): number[] {
   const truths = rest.filter((x) => isTrue(x.card, s.suit));
   const lies = rest.filter((x) => !isTrue(x.card, s.suit));
   if (rest.length === 0) return [(devil as { card: Card; n: number }).n];
-  const bluff = truths.length === 0 || (lies.length > 0 && rng.next() < 0.36);
+  const bluff = truths.length === 0 || (lies.length > 0 && rng.next() < 0.4 * temper.bluff);
   if (!bluff) return take(rng, truths, Math.min(truths.length, rng.next() < 0.55 ? 1 : 2));
   const size = Math.min(MAX_PLAY, lies.length, rng.next() < 0.7 ? 1 : 2);
   // 真假掺着出，更像真的

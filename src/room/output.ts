@@ -1,11 +1,11 @@
 // 把房间数据变成玩家和观众看到的结果。只读，不改任何状态。
 import {
-  canSee, DIAL_SIZE, handText, hostView, pendingFor, publicView, renderEvent, renderHeader, renderOutput, renderTable, secondsLeft, viewFor,
+  canSee, CHAT_COOLDOWN_MS, CHAT_MAX, DIAL_SIZE, handText, hostView, pendingFor, publicView, renderEvent, renderHeader, renderOutput, renderTable, secondsLeft, viewFor,
 } from '../engine/index.ts';
 import type { GameEvent, Pending, PlayerView, Seat, Status } from '../engine/index.ts';
 import { roomRules } from '../prompts/rules.ts';
-import { inviteMessage, inviteUrl, roomClosed, ROOM_GONE, tableMessage, tableUrl, watchUrl } from '../prompts/texts.ts';
-import type { HostInfo, PlayerError, PlayerOutput, Presence, RoomData, RoomLive, RoomPlayer } from './model.ts';
+import { inviteMessage, inviteUrl, playTableUrl, playUrl, roomClosed, ROOM_GONE, tableMessage, tableUrl, watchUrl } from '../prompts/texts.ts';
+import type { HostInfo, MySeat, PlayerError, PlayerOutput, Presence, RoomData, RoomLive, RoomPlayer } from './model.ts';
 import type { RoomError } from './core.ts';
 
 /** 一次最多给出多少字的消息：agent 平台对单次工具输出有上限，太长会被截断 */
@@ -16,13 +16,17 @@ const OFFLINE_MS = 300_000;
 /** 闲聊不值得每一句都叫醒大家：攒够几句，或最早那句放了这么久，才一起送到 */
 const CHAT_BATCH = 3;
 const CHAT_HOLD_MS = 18_000;
+/** 真人说的话早一点送到，他在等人接话 */
+const HUMAN_HOLD_MS = 5_000;
 /** 出现这些事时马上叫醒，让人有机会接话 */
 const LOUD: ReadonlySet<string> = new Set(['reveal', 'fate']);
 
 /** auto：轮到你、有大事、有人叫你或攒够闲聊；turn：只等轮到自己；event：有任何新消息 */
 export type WaitMode = 'auto' | 'turn' | 'event';
-/** 观众能看到多少：public 只有公开信息；god 含手牌（仅房主） */
-export type Sight = 'public' | 'god';
+/** 房主坐下来打牌时的身份标记。普通令牌存的是哈希，不可能与它相同。 */
+export const HOST_AUTH = 'host:self';
+/** 谁在看牌桌：房主、坐在桌上的人（只多看到自己的手牌），或普通观众。god 只对没上桌的房主有效。 */
+export interface Viewer { isHost: boolean; god: boolean; me: RoomPlayer | null }
 
 export class RoomOutput {
   private readonly data: RoomData;
@@ -87,7 +91,7 @@ export class RoomOutput {
         status,
         header: renderHeader({ roomCode: this.r.roomCode, config: this.r.config, stage: this.stage(), gameNo: this.r.gameNo, me: { seat: player.seat, name: player.name }, view }),
         events: parts.events, body, pending: showTurn ? pending : null, next,
-        footer: this.closed ? undefined : showTurn ? undefined : '房间还没结束，继续等；想插话就 nyx say "……"（50 字内，15 秒一句）。',
+        footer: this.closed ? undefined : showTurn ? undefined : `房间还没结束，继续等；想插话就 nyx say "……"（${CHAT_MAX} 字内，${CHAT_COOLDOWN_MS.agent / 1000} 秒一句）。`,
       }),
       ...extra,
     };
@@ -118,7 +122,10 @@ export class RoomOutput {
   }
 
   private chatHold(chats: GameEvent[]): number | null {
-    return chats[0] ? chats[0].ts + CHAT_HOLD_MS * (this.r.config.timeScale ?? 1) : null;
+    if (!chats[0]) return null;
+    const scale = this.r.config.timeScale ?? 1;
+    const human = chats.find((e) => this.data.players.some((p) => p.isHuman && p.seat === e.data.seat));
+    return Math.min(chats[0].ts + CHAT_HOLD_MS * scale, human ? human.ts + HUMAN_HOLD_MS * scale : Infinity);
   }
 
   /** 攒着的闲聊什么时候该送到；没有则为 null */
@@ -231,15 +238,33 @@ export class RoomOutput {
     const url = r.tableKey ? tableUrl(r.origin, r.tableKey) : inviteUrl(r.origin, r.roomCode, r.joinKey);
     return {
       roomId: r.roomId, inviteUrl: url, inviteMessage: r.tableKey ? tableMessage(url) : inviteMessage(r.config, url),
+      playUrl: r.tableKey ? playTableUrl(r.origin, r.tableKey) : playUrl(r.origin, r.roomCode, r.joinKey),
       watchUrl: watchUrl(r.origin, r.roomCode, r.watchKey),
-      reportUrl: `${r.origin}/report/${r.roomId}?k=${r.reportKey}`, reportSaved: r.reportSaved, isTable: r.tableKey !== undefined,
+      reportUrl: `${r.origin}/report/${r.roomId}?k=${r.reportKey}`, reportSaved: r.reportSaved, isTable: r.tableKey !== undefined, playing: this.hostSeated,
+    };
+  }
+
+  /** 房主自己坐在桌上时，谁的手牌都不能给他看 */
+  private get hostSeated(): boolean {
+    return this.data.players.some((p) => p.tokenHash === HOST_AUTH);
+  }
+
+  private mySeat(p: RoomPlayer): MySeat {
+    const view = this.view(p);
+    const pending = this.pending(p);
+    const last = this.r.chatAt[p.seat];
+    return {
+      seat: p.seat, name: p.name, alive: view?.me.alive ?? true, hand: view?.me.hand ?? [], delegated: p.delegated,
+      can: pending ? { play: pending.canPlay, call: pending.canCall } : null,
+      chatFrom: last === undefined ? 0 : last + CHAT_COOLDOWN_MS[p.isHuman ? 'human' : 'agent'] * (this.r.config.timeScale ?? 1),
     };
   }
 
   /**
    * 直播页。public 只给公开信息；观众的游标是“第几条公开消息”，不用全房间编号，编号不会泄露有几条私密消息。
    */
-  live(cursor: number, sight: Sight, isHost: boolean): RoomLive {
+  live(cursor: number, viewer: Viewer): RoomLive {
+    const { isHost, me } = viewer;
     const { game } = this.data;
     const { r } = this;
     const all = this.data.events.filter((e) => e.visibility === 'public');
@@ -251,11 +276,12 @@ export class RoomOutput {
         remainingMs: game?.pausedRemainingMs ?? r.stagePausedMs ?? (endsAt === null ? null : Math.max(0, endsAt - this.now)), aborted: r.aborted,
       },
       host: isHost ? this.hostInfo() : null,
+      me: me ? this.mySeat(me) : null,
       seats: this.data.players.map((p) => ({
-        seat: p.seat, name: p.name, model: p.model ?? null, isNpc: p.isNpc, isMember: p.tokenHash.startsWith('member:'), delegated: p.delegated,
+        seat: p.seat, name: p.name, model: p.model ?? null, isNpc: p.isNpc, isHuman: p.isHuman === true, isHost: p.tokenHash === HOST_AUTH, isMember: p.tokenHash.startsWith('member:'), delegated: p.delegated,
         presence: this.presence(p), consecutiveTimeouts: p.consecutiveTimeouts, wins: r.games.filter((g) => g.winner === p.seat).length,
       })),
-      view: game ? (sight === 'god' && isHost ? hostView(game, this.ctx) : publicView(game, this.ctx)) : null,
+      view: game ? (viewer.god && isHost && !this.hostSeated && !me ? hostView(game, this.ctx) : publicView(game, this.ctx)) : null,
       events: all.slice(Math.max(0, cursor)).map((e, i) => ({
         seq: Math.max(0, cursor) + i + 1, game: e.game, round: e.round, type: e.type, data: e.data, text: renderEvent(e), ts: e.ts,
       })),

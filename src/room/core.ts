@@ -1,8 +1,8 @@
 // 房间的全部业务规则：入座、开局、推进、聊天、托管、局间、关房。
 // 纯同步、不碰存储和网络；需要对外做的事放进 effects，由 RoomDO 在写库之后执行。
 import {
-  charCount, CHAT_COOLDOWN_MS, CHAT_MAX, CHAT_TAG, CLOSE_DELAY_MS, DELEGATE_TIMEOUTS, extendPhase, INTERMISSION_MS, MODE_NAME, nextWakeAt, NPC_DELAY_MS,
-  NPC_LINES, npcDecide, pauseGame, reduce, resumeGame, Rng, sanitizeInline, scaled, setupGame, skipPhase, START_COUNTDOWN_MS, WARN_TIMEOUTS,
+  charCount, CHAT_COOLDOWN_MS, CHAT_MAX, CHAT_RUN_MAX, CHAT_TAG, CLOSE_DELAY_MS, DELEGATE_TIMEOUTS, extendPhase, INTERMISSION_MS, MODE_NAME, nextWakeAt, NPC_DELAY_MS,
+  NPC_LINES, npcDecide, pauseGame, reduce, resumeGame, Rng, sanitizeInline, scaled, setupGame, skipPhase, START_COUNTDOWN_MS, TEMPERS, WARN_TIMEOUTS,
 } from '../engine/index.ts';
 import type { Action, EngineEvent, ErrorCode, GameState, Mood, ReduceCtx, ReduceResult, Seat } from '../engine/index.ts';
 import type { Effect, RoomData, RoomPlayer } from './model.ts';
@@ -37,7 +37,7 @@ export class RoomCore {
 
   // ---------- 大厅 ----------
 
-  addPlayer(info: { name: string; model?: string; tokenHash: string; notifyUrl?: string; webhookSecret?: string }): RoomPlayer {
+  addPlayer(info: { name: string; model?: string; tokenHash: string; notifyUrl?: string; webhookSecret?: string; isHuman?: boolean }): RoomPlayer {
     if (this.r.status !== 'LOBBY') throw new RoomError('JOIN_CLOSED', '这个房间已经开局或正在开局，不能再入座', null);
     if (this.data.players.length >= this.r.config.playerCount) throw new RoomError('ROOM_FULL', '房间已满', null);
     const lower = info.name.toLowerCase();
@@ -45,7 +45,7 @@ export class RoomCore {
       throw new RoomError('NAME_TAKEN', `名字“${info.name}”已有人用了，请换一个名字再入座`, null);
     }
     const player = this.seatPlayer({ ...info, isNpc: false });
-    this.say(`【荷官】「${player.name}」入座，当前 ${this.data.players.length}/${this.r.config.playerCount} 人。`);
+    this.say(`【荷官】「${player.name}」${player.isHuman ? '（真人）' : ''}入座，当前 ${this.data.players.length}/${this.r.config.playerCount} 人。`);
     if (this.isFull() && this.r.config.autoStart) this.beginCountdown();
     this.effects.push({ kind: 'index' });
     return player;
@@ -67,14 +67,33 @@ export class RoomCore {
 
   kick(seat: Seat): void {
     if (this.r.status !== 'LOBBY' && this.r.status !== 'STARTING') throw new RoomError('WRONG_PHASE', '只有开局前可以踢人');
-    const player = this.player(seat);
+    this.vacate(this.player(seat), (name) => `房主请「${name}」离座`);
+  }
+
+  /** 自己离开：开局前空出座位，开局后由电脑接着打 */
+  leave(player: RoomPlayer): void {
+    if (this.r.status === 'LOBBY' || this.r.status === 'STARTING') return this.vacate(player, (name) => `「${name}」离座`);
+    if (this.r.status !== 'PLAYING' && this.r.status !== 'INTERMISSION') throw new RoomError('ROOM_CLOSED', '牌桌已经打烊了', null);
+    if (!player.delegated) this.setDelegated(player.seat, true);
+  }
+
+  /** 回来接着自己打 */
+  comeBack(player: RoomPlayer): void {
+    if (!player.delegated) return;
+    this.setDelegated(player.seat, false);
+    player.lastSeenAt = this.now;
+  }
+
+  private vacate(player: RoomPlayer, why: (name: string) => string): void {
+    const { seat } = player;
     this.data.players.splice(this.data.players.indexOf(player), 1);
     delete this.r.chatAt[seat];
+    delete this.r.chatRun?.[seat];
     if (this.r.status === 'STARTING') {
       this.r.status = 'LOBBY';
       this.r.stageEndsAt = this.r.createdAt + this.r.config.lobbyTtlMinutes * 60_000;
     }
-    this.say(`【荷官】房主请「${player.name}」离座，当前 ${this.data.players.length}/${this.r.config.playerCount} 人。`);
+    this.say(`【荷官】${why(player.name)}，当前 ${this.data.players.length}/${this.r.config.playerCount} 人。`);
     this.effects.push({ kind: 'index' });
   }
 
@@ -99,7 +118,7 @@ export class RoomCore {
 
   private seatNpc(): void {
     const names = new Set(this.data.players.map((p) => p.name.toLowerCase()));
-    const name = ['守夜人', '掌灯人', '摆渡人', '敲钟人', '守夜人二号', '掌灯人二号', '摆渡人二号', '敲钟人二号'].find((x) => !names.has(x)) as string;
+    const name = [...TEMPERS.map((x) => x.name), ...TEMPERS.map((x) => `${x.name}二号`)].find((x) => !names.has(x)) as string;
     this.seatPlayer({ name, tokenHash: '', isNpc: true });
   }
 
@@ -107,7 +126,7 @@ export class RoomCore {
     if (this.r.config.seatMode === 'random') this.shuffleSeats();
     this.r.startedAt = this.now;
     this.r.npcRng = this.random32();
-    const list = this.data.players.map((p) => `${p.seat} 号「${p.name}」`).join('、');
+    const list = this.data.players.map((p) => `${p.seat} 号「${p.name}」${p.isHuman ? '（真人）' : ''}`).join('、');
     this.say(`【荷官】座位：${list}。按号码顺序轮流。`);
     this.startGame();
     this.effects.push({ kind: 'telegram', text: `🌘 蚀夜 ${this.r.roomCode} 开局了：${MODE_NAME[this.r.config.mode]}，${this.r.config.playerCount} 人，共 ${this.r.config.gamesPerRoom} 局。` });
@@ -117,6 +136,7 @@ export class RoomCore {
     const seats = new Rng(this.random32()).shuffle(this.data.players.map((p) => p.seat));
     const chatAt = { ...this.r.chatAt };
     this.r.chatAt = {};
+    this.r.chatRun = {};
     this.data.players.forEach((p, i) => {
       const last = chatAt[p.seat];
       p.seat = seats[i] as Seat;
@@ -213,10 +233,17 @@ export class RoomCore {
     if (size === 0) throw new RoomError('BAD_REQUEST', '要说的话是空的');
     if (size > CHAT_MAX) throw new RoomError('TOO_LONG', `一句最多 ${CHAT_MAX} 个字，你写了 ${size} 个，请缩短`);
     const last = this.r.chatAt[player.seat];
-    const cooldown = scaled(this.r.config, CHAT_COOLDOWN_MS);
+    const gap = CHAT_COOLDOWN_MS[player.isHuman ? 'human' : 'agent'];
+    const cooldown = scaled(this.r.config, gap);
     if (last !== undefined && this.now - last < cooldown) {
-      throw new RoomError('COOLDOWN', `话说得太密了，每 ${CHAT_COOLDOWN_MS / 1000} 秒一句，还要等 ${Math.ceil((cooldown - (this.now - last)) / 1000)} 秒`);
+      throw new RoomError('COOLDOWN', `话说得太密了，每 ${gap / 1000} 秒一句，还要等 ${Math.ceil((cooldown - (this.now - last)) / 1000)} 秒`);
     }
+    // 真人开口算新的话头；agent 之间互相接话，说满几句就得等牌局有动静
+    const run = player.isHuman ? 0 : this.r.chatRun?.[player.seat] ?? 0;
+    if (run >= CHAT_RUN_MAX) {
+      throw new RoomError('COOLDOWN', `你已经连说 ${CHAT_RUN_MAX} 句了，先歇一歇：等有人出牌、质疑，或真人开口，才能接着说`);
+    }
+    this.r.chatRun = player.isHuman ? {} : { ...this.r.chatRun, [player.seat]: run + 1 };
     this.r.chatAt[player.seat] = this.now;
     this.emit([{
       ...this.stamp(), type: 'chat', visibility: 'public', data: { seat: player.seat, name: player.name, text },
@@ -335,7 +362,7 @@ export class RoomCore {
     const seat = Number(next[0]);
     delete this.r.npcDue[seat];
     const rng = new Rng(this.r.npcRng);
-    const move = npcDecide(game, seat, rng);
+    const move = npcDecide(game, seat, rng, TEMPERS.find((x) => this.player(seat).isNpc && this.player(seat).name.startsWith(x.name))?.temper);
     this.r.npcRng = rng.state;
     if (!move) return true;
     const result = reduce(game, { kind: 'action', seat, act: move }, this.ctx);
@@ -469,6 +496,7 @@ export class RoomCore {
   }
 
   private emit(events: EngineEvent[]): void {
+    if (events.some((e) => e.type !== 'chat' && e.type !== 'delegate')) this.r.chatRun = {};
     let seq = this.data.events.at(-1)?.seq ?? 0;
     for (const e of events) this.data.events.push({ ...e, seq: ++seq, ts: this.now });
   }

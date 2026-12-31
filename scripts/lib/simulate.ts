@@ -3,7 +3,7 @@ import { CHAT_COOLDOWN_MS, KIND_NAME, Rng, verdictOf } from '../../src/engine/in
 import type { Card, GameState, Mode, RoomConfig } from '../../src/engine/index.ts';
 import { RoomCore, RoomError } from '../../src/room/core.ts';
 import type { RoomData, RoomPlayer } from '../../src/room/model.ts';
-import { RoomOutput } from '../../src/room/output.ts';
+import { HOST_AUTH, RoomOutput } from '../../src/room/output.ts';
 
 export interface SimResult { rounds: number; moves: number; chats: number; devils: number; minutes: number; winners: number[]; timeouts: number }
 
@@ -27,7 +27,8 @@ export function simulateRoom(seed: number, mode: Mode, playerCount: number, huma
   const core = () => new RoomCore(data, now, random32);
   const styles = new Map<string, Style>();
   for (let i = 0; i < humans; i++) {
-    core().addPlayer({ name: `A${i + 1}`, tokenHash: `t${i}` });
+    // 真人和 agent 混着来；有时房主自己也坐下
+    core().addPlayer({ name: `A${i + 1}`, tokenHash: i === 0 && seed % 3 === 0 ? HOST_AUTH : `t${i}`, isHuman: (seed + i) % 3 === 0 });
     styles.set(`A${i + 1}`, rng.pick<Style>(['normal', 'normal', 'sloppy', 'silent']));
   }
   core().start();
@@ -100,17 +101,29 @@ function check(data: RoomData, now: number, seed: number): void {
   for (const s of g.seats) if ((g.dials[s]?.used ?? 0) > (g.dials[s]?.fate ?? 0)) fail('拨过了全食还活着');
 
   const out = new RoomOutput(data, now, () => false);
-  const pub = JSON.stringify(out.live(0, 'public', false));
+  const watching = { isHost: false, god: false, me: null };
+  const pub = JSON.stringify(out.live(0, watching));
   // 公开消息里允许出现牌面的只有翻牌；蚀盘位置只在一局结束时公布
   const open = data.events.filter((e) => e.visibility === 'public' && (e.type === 'reveal' || e.type === 'game_over'));
   const allowed = open.reduce((n, e) => n + (JSON.stringify(e.data).match(/"kind"/g)?.length ?? 0), 0);
   if ((pub.match(/"kind"/g)?.length ?? 0) !== allowed) fail('公开直播里多出了牌面');
   if ((pub.match(/"fate":/g)?.length ?? 0) !== data.events.filter((e) => e.type === 'game_over').length * g.seats.length) fail('蚀盘位置提前泄露');
-  if (/"verdict"/.test(JSON.stringify(out.live(0, 'public', false).view))) fail('结果提前泄露');
+  if (/"verdict"/.test(JSON.stringify(out.live(0, watching).view))) fail('结果提前泄露');
   // 非房主即使要上帝视角也拿不到
-  if (JSON.stringify(out.live(0, 'god', false).view) !== JSON.stringify(out.live(0, 'public', false).view)) fail('观众拿到了上帝视角');
+  if (JSON.stringify(out.live(0, { ...watching, god: true }).view) !== JSON.stringify(out.live(0, watching).view)) fail('观众拿到了上帝视角');
+
+  // 坐下来打牌的房主，要了上帝视角也只有自己的手牌
+  const boss = data.players.find((p) => p.tokenHash === HOST_AUTH) ?? null;
+  const byHost = out.live(0, { isHost: true, god: true, me: boss });
+  if (boss && /"hands"|"lastCards"/.test(JSON.stringify(byHost.view))) fail('坐在桌上的房主看到了别人的手牌');
+  // 印记只会出现在本轮牌型上
+  for (const c of [...Object.values(g.hands).flat(), ...(g.last?.cards ?? [])]) if (c.mark && (!g.devil || c.kind !== g.suit)) fail('不是恶魔牌却带着印');
 
   for (const p of data.players) {
+    const seen = out.live(0, { isHost: false, god: true, me: p });
+    if (JSON.stringify(seen.me?.hand) !== JSON.stringify(g.hands[p.seat] ?? [])) fail('网页上自己的手牌不对');
+    const spare = JSON.stringify({ ...seen, me: null, view: { ...seen.view, me: null } });
+    if ((spare.match(/"kind"/g)?.length ?? 0) !== allowed) fail('网页上看到了别人的牌');
     const text = out.state(p, false).text;
     const mine = data.events.filter((e) => e.type === 'hand' && e.visibility === `seat:${p.seat}`).length;
     const hands = (text.match(/【仅你可见】你的手牌/g) ?? []).length;
@@ -137,7 +150,7 @@ function checkEvents(data: RoomData, fail: (what: string) => never): void {
     }
     if (e.type === 'chat') {
       const last = data.events.findLast((x) => x.type === 'chat' && x.data.seat === e.data.seat && x.seq < e.seq && x.data.name === e.data.name);
-      if (last && e.ts - last.ts < CHAT_COOLDOWN_MS) fail('说话太密');
+      if (last && e.ts - last.ts < CHAT_COOLDOWN_MS[data.players.find((p) => p.name === e.data.name)?.isHuman ? 'human' : 'agent']) fail('说话太密');
     }
   }
   checkedUpTo.set(data, data.events.length);

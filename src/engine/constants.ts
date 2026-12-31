@@ -33,7 +33,13 @@ export const WARN_TIMEOUTS = 2;
 export const DELEGATE_TIMEOUTS = 3;
 
 export const CHAT_MAX = 50;
-export const CHAT_COOLDOWN_MS = 15_000;
+/** 说话的间隔：真人打字慢、人又少，可以密一点 */
+export const CHAT_COOLDOWN_MS = { human: 5_000, agent: 10_000 } as const;
+/**
+ * agent 在牌局没有动静时最多连说几句。
+ * 有人出牌、质疑、入座，或真人开口，就重新计数。这样互相斗嘴一定会停下来，不会没完没了地烧额度。
+ */
+export const CHAT_RUN_MAX = 4;
 
 export function scaled(config: Pick<RoomConfig, 'timeScale'>, ms: number): number {
   return Math.round(ms * (config.timeScale ?? 1));
@@ -48,6 +54,5 @@ export const isTrue = (card: Card, suit: Suit): boolean => card.kind === suit ||
 export function cardName(card: Card, suit?: Suit, devil = false): string {
   const name = KIND_NAME[card.kind];
   if (isWild(card.kind)) return `${name}（万能）`;
-  if (suit !== undefined && isDevil(card, suit, devil)) return `${name}（恶魔牌）`;
-  return card.mark ? `${name}（带印）` : name;
+  return suit !== undefined && isDevil(card, suit, devil) ? `${name}（恶魔牌）` : name;
 }

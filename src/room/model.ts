@@ -1,5 +1,5 @@
 // 房间层的数据结构。
-import type { ErrorCode, GameEvent, GameState, HostView, Pending, Player, PlayerView, PublicView, RoomConfig, Seat, Status } from '../engine/index.ts';
+import type { Card, ErrorCode, GameEvent, GameState, HostView, Pending, Player, PlayerView, PublicView, RoomConfig, Seat, Status } from '../engine/index.ts';
 
 export type RoomStatus = 'LOBBY' | 'STARTING' | 'PLAYING' | 'INTERMISSION' | 'FINISHED' | 'CLOSED';
 
@@ -41,6 +41,8 @@ export interface RoomRecord {
   npcChat: { seat: Seat; at: number; text: string }[];
   /** 每个座位上次说话的时刻 */
   chatAt: Record<Seat, number>;
+  /** 牌局没有动静的这段时间里，每个 agent 已经说了几句。旧房间没有这一项。 */
+  chatRun?: Record<Seat, number>;
   joinFails: number;
   joinLockedUntil: number;
 }
@@ -93,6 +95,9 @@ export interface LiveSeat {
   name: string;
   model: string | null;
   isNpc: boolean;
+  isHuman: boolean;
+  /** 坐在这里的就是房主 */
+  isHost: boolean;
   /** 固定牌桌的登记玩家：没有单独的令牌可重置 */
   isMember: boolean;
   delegated: boolean;
@@ -109,10 +114,27 @@ export interface HostInfo {
   roomId: string;
   inviteUrl: string;
   inviteMessage: string;
+  /** 发给真人朋友的链接 */
+  playUrl: string;
   watchUrl: string;
   reportUrl: string;
   reportSaved: boolean;
   isTable: boolean;
+  /** 房主自己也在桌上打牌：只能看到自己的手牌，也不能重发别人的钥匙 */
+  playing: boolean;
+}
+
+/** 坐在桌上的人在网页里能看到的自己那一份 */
+export interface MySeat {
+  seat: Seat;
+  name: string;
+  alive: boolean;
+  hand: Card[];
+  delegated: boolean;
+  /** 现在能做什么；没轮到则为 null */
+  can: { play: boolean; call: boolean } | null;
+  /** 从这个时刻起可以再说一句 */
+  chatFrom: number;
 }
 
 export interface RoomLive {
@@ -124,6 +146,7 @@ export interface RoomLive {
     paused: boolean; remainingMs: number | null; aborted: boolean;
   };
   host: HostInfo | null;
+  me: MySeat | null;
   seats: LiveSeat[];
   view: PublicView | HostView | null;
   events: LiveEvent[];

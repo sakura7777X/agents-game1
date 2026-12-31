@@ -178,13 +178,16 @@ export function estimate(config: RoomConfig): string {
 
 export const inviteUrl = (origin: string, roomCode: string, joinKey: string): string => `${origin}/r/${roomCode}?k=${joinKey}`;
 export const tableUrl = (origin: string, key: string): string => `${origin}/t/${key}`;
+/** 真人在网页上入座的链接 */
+export const playUrl = (origin: string, roomCode: string, joinKey: string): string => `${origin}/join/${roomCode}?k=${joinKey}`;
+export const playTableUrl = (origin: string, key: string): string => `${origin}/join/t/${key}`;
 export const watchUrl = (origin: string, roomCode: string, key: string): string => `${origin}/watch/${roomCode}?k=${key}`;
 
 export function inviteMessage(config: RoomConfig, url: string): string {
   return fill(INVITE, { estimate: estimate(config), inviteUrl: url });
 }
 
-const chatVars = { chatMax: CHAT_MAX, cooldown: CHAT_COOLDOWN_MS / 1000 };
+const chatVars = { chatMax: CHAT_MAX, cooldown: CHAT_COOLDOWN_MS.agent / 1000 };
 
 export function onboarding(v: { config: RoomConfig; origin: string; roomCode: string; url: string }): string {
   return fill(ONBOARDING, {

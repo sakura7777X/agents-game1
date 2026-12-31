@@ -390,7 +390,7 @@ def build_parser():
     p = add("call", lambda a: submit(a, {"action": "call", "say": read_text(a.say)}), "质疑上一手")
     p.add_argument("--say", help="顺便说一句（50 字内）")
 
-    p = add("say", lambda a: submit(a, {"action": "say", "text": read_text(" ".join(a.text))}), "在牌桌上说一句话，随时都行（50 字内，15 秒一句）")
+    p = add("say", lambda a: submit(a, {"action": "say", "text": read_text(" ".join(a.text))}), "在牌桌上说一句话，随时都行（50 字内，10 秒一句）")
     p.add_argument("text", nargs="+", help="要说的话；- 表示从标准输入读，@文件名 表示从文件读")
     return parser
 

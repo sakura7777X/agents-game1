@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDeck, canSee, hostView, publicView, verdictOf, viewFor } from '../../src/engine/index.ts';
+import { buildDeck, canSee, cardName, hostView, publicView, verdictOf, viewFor } from '../../src/engine/index.ts';
 import { call, cards, play, Table } from './helpers.ts';
 
 /** 把所有人的蚀盘摆成“第 n 次才全食” */
@@ -8,13 +8,13 @@ const fates = (t: Table, list: Record<number, [fate: number, used: number]>) => 
 };
 
 describe('牌', () => {
-  it('20 张：日星月各 6，Nyx、Hemera 各 1；恶魔模式每种牌型恰好一张带印', () => {
+  it('20 张：日星月各 6，Nyx、Hemera 各 1；恶魔牌生效时，只有本轮牌型里的一张带印', () => {
     const count = (deck: ReturnType<typeof buildDeck>, k: string) => deck.filter((c) => c.kind === k).length;
-    const deck = buildDeck(true);
+    const deck = buildDeck('star');
     expect(deck).toHaveLength(20);
     expect(['sun', 'star', 'moon', 'nyx', 'hemera'].map((k) => count(deck, k))).toEqual([6, 6, 6, 1, 1]);
-    expect(deck.filter((c) => c.mark).map((c) => c.kind).sort()).toEqual(['moon', 'star', 'sun']);
-    expect(buildDeck(false).some((c) => c.mark)).toBe(false);
+    expect(deck.filter((c) => c.mark).map((c) => c.kind)).toEqual(['star']);
+    expect(buildDeck(null).some((c) => c.mark)).toBe(false);
   });
   it('每人 5 张，牌型随机，第一手不能质疑', () => {
     const t = new Table();
@@ -120,6 +120,18 @@ describe('恶魔模式', () => {
     expect(t.find('reveal')[0]?.data).toMatchObject({ verdict: 'devil', queue: [2, 3, 4] });
     expect([1, 2, 3, 4].map((x) => t.state.dials[x]?.used)).toEqual([0, 1, 1, 1]);
     expect(t.state.turn).toBe(2);
+  });
+  it('发牌时只有本轮牌型带印；文字里只有它叫恶魔牌', () => {
+    for (let seed = 1; seed < 60; seed++) {
+      const t = new Table('devil', 4, seed);
+      const all = Object.values(t.state.hands).flat();
+      expect(all.filter((c) => c.mark).every((c) => c.kind === t.state.suit)).toBe(true);
+      const text = t.events.map((e) => e.text).join();
+      expect(text).not.toContain('带印');
+      expect((text.match(/（恶魔牌）/g) ?? []).length).toBe(all.filter((c) => c.mark).length);
+    }
+    // 旧版本留下的局面：别的牌型上的印记不再显示
+    expect(cardName({ kind: 'moon', mark: true }, 'sun', true)).toBe('月亮');
   });
   it('没人质疑就什么都不发生', () => {
     const t = setup({ 1: 'Ss', 2: 'sss', 3: 'ttt', 4: 'nnn' });
