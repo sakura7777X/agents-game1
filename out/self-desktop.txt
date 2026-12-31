@@ -1,0 +1,27 @@
+00-join 7 秒
+00-lobby 96 秒
+a1-turn 192 秒
+a2-pick 221 秒
+a3-deal 254 秒
+a4-dealt 314 秒
+a5-lift 374 秒
+a6-fly 402 秒
+a7-after 458 秒
+a8-other 486 秒
+04-shout-4 546 秒
+a9-call 577 秒
+b1-verdict 633 秒
+b2-own 691 秒
+b3-eclipse 757 秒
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+page.evaluate: Target page, context or browser has been closed
+    at step (/home/runner/work/agents-game1/agents-game1/tools/shots/pages.mts:98:34)
+    at run (/home/runner/work/agents-game1/agents-game1/tools/shots/pages.mts:160:13)
+    at async <anonymous> (/home/runner/work/agents-game1/agents-game1/tools/shots/pages.mts:179:1) {
+  log: []
+}
+
+Node.js v22.24.0
