@@ -171,6 +171,19 @@ export function parseTableLink(raw: string): { key: string; number?: string } | 
   }
 }
 
+/**
+ * 从哪里来。只认 Cloudflare 自己填的那个头：访客自己带来的会被它盖掉，伪造不了。
+ * IPv6 一户人家分到一整段，换着用很容易，所以按前 64 位算同一个来源。
+ */
 export function clientIp(request: Request): string {
-  return request.headers.get('cf-connecting-ip') ?? 'local';
+  const ip = request.headers.get('cf-connecting-ip')?.trim().toLowerCase() ?? '';
+  if (ip === '') return 'local';
+  if (!ip.includes(':')) return ip;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip)?.[1];
+  if (mapped) return mapped;
+  const [head = '', tail] = ip.split('::');
+  const left = head === '' ? [] : head.split(':');
+  const right = tail ? tail.split(':') : [];
+  const all = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return `${all.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }

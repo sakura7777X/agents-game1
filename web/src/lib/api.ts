@@ -15,9 +15,12 @@ export interface CreatedRoom { roomCode: string; roomId: string; inviteUrl: stri
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** 只有被拉黑时才有：去后台解除要用的码 */
+  readonly unbanCode: string | null;
+  constructor(status: number, message: string, unbanCode: string | null = null) {
     super(message);
     this.status = status;
+    this.unbanCode = unbanCode;
   }
 }
 
@@ -33,8 +36,8 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
     if (signal?.aborted) throw err;
     throw new ApiError(0, '连不上服务器，请检查网络');
   }
-  const data = (await res.json().catch(() => null)) as { ok: boolean; message?: string } | null;
-  if (!data?.ok) throw new ApiError(res.status, data?.message ?? `服务器返回 ${res.status}`);
+  const data = (await res.json().catch(() => null)) as { ok: boolean; message?: string; unbanCode?: string } | null;
+  if (!data?.ok) throw new ApiError(res.status, data?.message ?? `服务器返回 ${res.status}`, data?.unbanCode ?? null);
   return data as T;
 }
 

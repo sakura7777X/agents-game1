@@ -4,7 +4,7 @@ import type { RoomIntro } from '@shared/room/model.ts';
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { SitForm } from '@/components/sit-form.tsx';
-import { api, type JoinWay } from '@/lib/api.ts';
+import { api, ApiError, type JoinWay } from '@/lib/api.ts';
 import { savedSeat, saveSeat } from '@/lib/seat.ts';
 
 const REFRESH_MS = 4_000;
@@ -22,10 +22,15 @@ export function JoinPage() {
     let active = true;
     const load = () => api.intro(key ? { table: key } : { room: code, key: k }).then(
       (r) => { if (active) { setRoom(r); setError(''); } },
-      (err: unknown) => { if (active) setError((err as Error).message); },
+      (err: unknown) => {
+        if (!active) return;
+        setError((err as Error).message);
+        // 链接不对，再问多少遍也一样，还会被当成在猜邀请码
+        if (err instanceof ApiError && err.status >= 400 && err.status < 500) clearInterval(timer);
+      },
     );
-    void load();
     const timer = setInterval(() => void load(), REFRESH_MS);
+    void load();
     return () => { active = false; clearInterval(timer); };
   }, [code, key, k]);
 

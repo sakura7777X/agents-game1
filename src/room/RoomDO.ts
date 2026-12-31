@@ -34,6 +34,8 @@ export interface JoinRequest {
   notifyUrl?: string;
   /** 真人在网页上入座 */
   human?: boolean;
+  /** 从哪里来：猜邀请码的次数按它算 */
+  ip?: string;
 }
 
 /** 谁要看直播：观众（钥匙）、房主（已登录），或坐在桌上的人（令牌哈希） */
@@ -45,8 +47,8 @@ export type EnterResult = 'seated' | 'full' | 'started' | 'gone' | { error: stri
 
 export interface HostError { ok: false; code: ErrorCode; message: string }
 
-const JOIN_FAIL_LIMIT = 20;
-const JOIN_LOCK_MS = 10 * 60_000;
+const GUESS_LIMIT = 20;
+const GUESS_WINDOW_MS = 10 * 60_000;
 const NAME_MAX = 16;
 const MODEL_MAX = 40;
 const HOST_GONE: HostError = { ok: false, code: 'NOT_FOUND', message: '房间不存在或已关闭' };
@@ -57,6 +59,8 @@ export class RoomDO extends DurableObject<Env> {
   private readonly waiters = new Waiters();
   private readonly turns = new TurnNotifier();
   private readonly limiter = new SlidingWindow(20, 10_000);
+  /** 猜错邀请码的次数，按来源算：有人乱试，只挡住他自己，不耽误别的朋友 */
+  private readonly guesses = new SlidingWindow(GUESS_LIMIT, GUESS_WINDOW_MS);
   /** 每次变化加一，房主直播页靠它判断有没有新东西 */
   private revision = Date.now();
 
@@ -78,7 +82,7 @@ export class RoomDO extends DurableObject<Env> {
       record: {
         ...req, status: 'LOBBY', gameNo: 0, createdAt: now, startedAt: null, finishedAt: null,
         stageEndsAt: now + req.config.lobbyTtlMinutes * 60_000, stagePausedMs: null,
-        aborted: false, reportSaved: false, games: [], npcRng: 0, npcDue: {}, npcChat: [], chatAt: {}, joinFails: 0, joinLockedUntil: 0,
+        aborted: false, reportSaved: false, games: [], npcRng: 0, npcDue: {}, npcChat: [], chatAt: {},
       },
       players: [], events: [], game: null,
     };
@@ -86,17 +90,35 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   /** 入场说明所需的信息；邀请码不对时返回 null */
-  invitation(key: string): { config: RoomConfig; origin: string } | null | 'gone' {
-    if (!this.data) return 'gone';
-    const { record } = this.data;
-    return record.joinKey === key ? { config: record.config, origin: record.origin } : null;
+  invitation(key: string, ip: string): { config: RoomConfig; origin: string } | null | 'gone' | 'locked' {
+    if (!this.arrive()) return 'gone';
+    const tried = this.tryKey(key, ip);
+    if (tried !== 'right') return tried === 'locked' ? 'locked' : null;
+    const { record } = this.data as RoomData;
+    return { config: record.config, origin: record.origin };
   }
 
-  /** 加入页：邀请码对了才告诉他房间里有谁 */
-  intro(key: string | null): RoomIntro | null {
-    if (!this.data) return null;
-    const { record, players } = this.data;
-    if (key !== null && key !== record.joinKey) return null;
+  /** 有人上门：先把到点的事办了。房间已经关掉或等过了时间，返回 false */
+  private arrive(): boolean {
+    this.catchUp(Date.now());
+    return this.data !== null && this.data.record.status !== 'CLOSED';
+  }
+
+  /** 对邀请码。猜错太多次的来源，对了也不告诉他 */
+  private tryKey(key: string, ip: string): 'right' | 'wrong' | 'locked' {
+    const now = Date.now();
+    if (this.guesses.isFull(ip, now)) return 'locked';
+    if (key === this.data?.record.joinKey) return 'right';
+    this.guesses.allow(ip, now);
+    return 'wrong';
+  }
+
+  /** 加入页：邀请码对了才告诉他房间里有谁。key 为 null 表示已经凭牌桌链接验过了 */
+  intro(key: string | null, ip: string): RoomIntro | null | 'locked' {
+    if (!this.arrive()) return null;
+    const { record, players } = this.data as RoomData;
+    const tried = key === null ? 'right' : this.tryKey(key, ip);
+    if (tried !== 'right') return tried === 'locked' ? 'locked' : null;
     return {
       roomCode: record.roomCode, config: record.config, names: players.map((p) => p.name),
       open: record.status === 'LOBBY' && players.length < record.config.playerCount,
@@ -105,6 +127,7 @@ export class RoomDO extends DurableObject<Env> {
 
   /** 房主坐下来打牌：不需要令牌，登录身份就是凭据 */
   sit(name: string): { ok: true; seat: Seat } | HostError {
+    if (!this.arrive()) return HOST_GONE;
     return this.hostChange((core) => {
       const taken = core.data.players.find((p) => p.tokenHash === HOST_AUTH);
       if (taken) return { seat: taken.seat };
@@ -143,35 +166,26 @@ export class RoomDO extends DurableObject<Env> {
     const token = newToken(roomCode);
     const tokenHash = await sha256(token);
     const webhookSecret = req.notifyUrl ? newSecret() : undefined;
+    // 上面有等待，从这里起一口气做完：同时涌来的请求也得一个一个数
+    if (!this.arrive()) return this.gone();
+    const tried = req.key === null ? 'right' : this.tryKey(req.key, req.ip ?? 'local');
+    if (tried === 'locked') return this.failure(new RoomError('JOIN_LOCKED', '你试错邀请码太多次了，请 10 分钟后再试', null));
+    if (tried === 'wrong') return this.failure(new RoomError('BAD_INVITE', '邀请码不对，需要完整的邀请链接', null));
     return this.attempt(null, (core) => {
-      const { record } = core.data;
-      if (core.now < record.joinLockedUntil) throw new RoomError('JOIN_LOCKED', '入座失败次数太多，请 10 分钟后再试', null);
-      try {
-        if (req.key !== null && req.key !== record.joinKey) throw new RoomError('BAD_INVITE', '邀请码不对，需要完整的邀请链接', null);
-        const name = sanitizeInline(req.name);
-        if (charCount(name) < 1 || charCount(name) > NAME_MAX) throw new RoomError('BAD_REQUEST', `名字应为 1–${NAME_MAX} 字`, null);
-        if (req.notifyUrl && !isAllowedWebhook(req.notifyUrl)) throw new RoomError('BAD_REQUEST', '通知地址只能是 https 的公网域名', null);
-        const model = req.model ? [...sanitizeInline(req.model)].slice(0, MODEL_MAX).join('') : undefined;
-        const player = core.addPlayer({ name, model: model || undefined, tokenHash, notifyUrl: req.notifyUrl, webhookSecret, ...(req.human ? { isHuman: true } : {}) });
-        return this.output(core.now).joined(player, token, webhookSecret ?? null);
-      } catch (err) {
-        if (err instanceof RoomError) {
-          record.joinFails += 1;
-          if (record.joinFails >= JOIN_FAIL_LIMIT) {
-            record.joinFails = 0;
-            record.joinLockedUntil = core.now + JOIN_LOCK_MS;
-          }
-        }
-        throw err;
-      }
+      const name = sanitizeInline(req.name);
+      if (charCount(name) < 1 || charCount(name) > NAME_MAX) throw new RoomError('BAD_REQUEST', `名字应为 1–${NAME_MAX} 字`, null);
+      if (req.notifyUrl && !isAllowedWebhook(req.notifyUrl)) throw new RoomError('BAD_REQUEST', '通知地址只能是 https 的公网域名', null);
+      const model = req.model ? [...sanitizeInline(req.model)].slice(0, MODEL_MAX).join('') : undefined;
+      const player = core.addPlayer({ name, model: model || undefined, tokenHash, notifyUrl: req.notifyUrl, webhookSecret, ...(req.human ? { isHuman: true } : {}) });
+      return this.output(core.now).joined(player, token, webhookSecret ?? null);
     });
   }
 
   /** 固定牌桌的玩家入座：不用邀请码，身份已由牌桌核实。已经在座则什么也不做。 */
   enter(member: Member): EnterResult {
-    if (!this.data) return 'gone';
+    if (!this.arrive() || !this.data) return 'gone';
     const auth = memberAuth(member.id);
-    if (this.data.record.status === 'FINISHED' || this.data.record.status === 'CLOSED') return 'gone';
+    if (this.data.record.status === 'FINISHED') return 'gone';
     if (this.find(auth)) return 'seated';
     try {
       this.change((core) => {

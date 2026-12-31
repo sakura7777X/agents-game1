@@ -53,3 +53,6 @@ export interface TableInfo {
 
 export interface RegistryError { ok: false; code: ErrorCode; message: string }
 export type RegistryResult<T> = ({ ok: true } & T) | RegistryError;
+
+/** 判一次房主登录的结果；拉黑时带上解除码 */
+export type LoginResult = { state: 'ok' } | { state: 'wrong' } | { state: 'banned'; code: string };

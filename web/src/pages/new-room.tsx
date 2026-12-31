@@ -45,14 +45,17 @@ export function NewRoomPage() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    const me = name.trim();
+    if (join && me === '') return setError('先给自己起个名字');
     setBusy(true);
     setError('');
     try {
       const room = await api.createRoom(config);
       if (join) {
-        rememberName(name.trim());
-        await api.sit(room.roomCode, name.trim());
-        navigate(`/rooms/${room.roomCode}`);
+        rememberName(me);
+        // 房间已经开好了：没坐下也过去，在那里换个名字再坐，别留下一间没人管的空房
+        const seatProblem = await api.sit(room.roomCode, me).then(() => '', (err: unknown) => (err as Error).message);
+        navigate(`/rooms/${room.roomCode}`, { state: { seatProblem } });
         return;
       }
       setCreated(room);

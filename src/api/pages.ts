@@ -1,6 +1,7 @@
 // 不需要登录的文字页面：入场说明、规则、命令行脚本。
 import type { Mode } from '../engine/index.ts';
 import { registryOf, roomOf, type Env } from '../env.ts';
+import { clientIp } from './service.ts';
 import { publicRules } from '../prompts/rules.ts';
 import { inviteUrl, onboarding, playTableUrl, playUrl, ROOM_GONE, tableGuide } from '../prompts/texts.ts';
 import { isRoomCode } from '../room/ids.ts';
@@ -30,8 +31,9 @@ async function tablePage(request: Request, env: Env, url: URL, key: string): Pro
 
 async function invitePage(request: Request, env: Env, url: URL, code: string): Promise<Response> {
   const key = url.searchParams.get('k') ?? '';
-  const room = isRoomCode(code) ? await roomOf(env, code).invitation(key) : null;
+  const room = isRoomCode(code) ? await roomOf(env, code).invitation(key, clientIp(request)) : null;
   if (room === 'gone') return document(request, `# 房间已关闭\n\n${ROOM_GONE}\n`, '房间已关闭', 410);
+  if (room === 'locked') return document(request, '# 试错次数太多\n\n你试错邀请码太多次了，请 10 分钟后再打开完整的邀请链接。\n', '试错次数太多', 429);
   if (!room) return document(request, '# 需要完整的邀请链接\n\n请使用房主发给你的完整链接（包含 ?k= 后面的邀请码）。\n', '邀请链接不完整', 403);
   const body = onboarding({ config: room.config, origin: url.origin, roomCode: code, url: inviteUrl(url.origin, code, key) });
   return document(request, body, `房间 ${code} 入场说明`, 200, { ...FOR_PEOPLE, href: playUrl(url.origin, code, key) });

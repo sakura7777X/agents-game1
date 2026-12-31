@@ -43,8 +43,6 @@ export interface RoomRecord {
   chatAt: Record<Seat, number>;
   /** 牌局没有动静的这段时间里，每个 agent 已经说了几句。旧房间没有这一项。 */
   chatRun?: Record<Seat, number>;
-  joinFails: number;
-  joinLockedUntil: number;
 }
 
 export interface RoomPlayer extends Player {

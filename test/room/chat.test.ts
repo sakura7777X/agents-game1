@@ -11,7 +11,7 @@ function table(names: { name: string; isHuman?: boolean }[]) {
   const data: RoomData = {
     record: {
       roomCode: 'AAAAAA', roomId: 'x', joinKey: 'j', watchKey: 'w', reportKey: 'r', origin: 'https://x', config, status: 'LOBBY', gameNo: 0, createdAt: 0, startedAt: null,
-      finishedAt: null, stageEndsAt: 3_600_000, stagePausedMs: null, aborted: false, reportSaved: false, games: [], npcRng: 0, npcDue: {}, npcChat: [], chatAt: {}, joinFails: 0, joinLockedUntil: 0,
+      finishedAt: null, stageEndsAt: 3_600_000, stagePausedMs: null, aborted: false, reportSaved: false, games: [], npcRng: 0, npcDue: {}, npcChat: [], chatAt: {},
     },
     players: [], events: [], game: null,
   };

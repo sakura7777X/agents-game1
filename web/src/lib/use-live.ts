@@ -12,12 +12,16 @@ export interface LiveState {
 
 const RETRY_MS = 2_000;
 
-export function useLive({ code, watchKey, god, token }: LiveSource): LiveState {
+/** source 为 null：没有可看的，什么也不请求 */
+export function useLive(source: LiveSource | null): LiveState {
+  const { code = '', watchKey = null, god = false, token } = source ?? {};
+  const off = source === null;
   const [state, setState] = useState<LiveState>({ live: null, events: [], clockOffset: 0, error: null });
   const events = useRef<Live['events']>([]);
   const room = useRef('');
 
   useEffect(() => {
+    if (off) return;
     const abort = new AbortController();
     // 只是切换上帝视角时，已有的消息不用重来
     if (room.current !== code) { events.current = []; room.current = code; }
@@ -41,7 +45,7 @@ export function useLive({ code, watchKey, god, token }: LiveSource): LiveState {
       }
     })();
     return () => abort.abort();
-  }, [code, watchKey, god, token]);
+  }, [off, code, watchKey, god, token]);
 
   return state;
 }

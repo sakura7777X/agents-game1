@@ -17,7 +17,7 @@ export function simulateRoom(seed: number, mode: Mode, playerCount: number, huma
   const data: RoomData = {
     record: {
       roomCode: 'AAAAAA', roomId: 'x', joinKey: 'j', watchKey: 'w', reportKey: 'r', origin: 'https://x', config, status: 'LOBBY', gameNo: 0, createdAt: 0, startedAt: null,
-      finishedAt: null, stageEndsAt: 3_600_000, stagePausedMs: null, aborted: false, reportSaved: false, games: [], npcRng: 0, npcDue: {}, npcChat: [], chatAt: {}, joinFails: 0, joinLockedUntil: 0,
+      finishedAt: null, stageEndsAt: 3_600_000, stagePausedMs: null, aborted: false, reportSaved: false, games: [], npcRng: 0, npcDue: {}, npcChat: [], chatAt: {},
     },
     players: [], events: [], game: null,
   };
@@ -122,7 +122,17 @@ function check(data: RoomData, now: number, seed: number): void {
   for (const p of data.players) {
     const seen = out.live(0, { isHost: false, god: true, me: p });
     if (JSON.stringify(seen.me?.hand) !== JSON.stringify(g.hands[p.seat] ?? [])) fail('网页上自己的手牌不对');
-    const spare = JSON.stringify({ ...seen, me: null, view: { ...seen.view, me: null } });
+    // 发牌和出牌的消息上附着他自己的牌：这一轮摸到的减去打掉的，必须正好是手里剩下的
+    const left: string[] = [];
+    const events = seen.events.map((e) => {
+      const own = e.data.mine as unknown[] | undefined;
+      if (e.type === 'round') left.splice(0, left.length, ...(own ?? []).map((c) => JSON.stringify(c)));
+      else if (e.type === 'play' && e.data.seat === p.seat) for (const c of own ?? []) { const i = left.indexOf(JSON.stringify(c)); if (i < 0) fail('说他打出了手里没有的牌'); left.splice(i, 1); }
+      else return e;
+      return { ...e, data: { ...e.data, mine: null } };
+    });
+    if (g.alive[p.seat] && g.phase !== 'GAME_OVER' && left.sort().join() !== (g.hands[p.seat] ?? []).map((c) => JSON.stringify(c)).sort().join()) fail('附带的牌和手牌对不上');
+    const spare = JSON.stringify({ ...seen, me: null, view: { ...seen.view, me: null }, events });
     if ((spare.match(/"kind"/g)?.length ?? 0) !== allowed) fail('网页上看到了别人的牌');
     const text = out.state(p, false).text;
     const mine = data.events.filter((e) => e.type === 'hand' && e.visibility === `seat:${p.seat}`).length;

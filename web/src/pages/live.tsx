@@ -28,7 +28,12 @@ import type { Cue } from '@/scene/stage.ts';
 /** 气泡停留多久：字越多停得越久 */
 const speechMs = (text: string) => 3_500 + text.length * 110;
 
+/** 换房间、换身份（观众、房主、坐着的人）都从头来，不沿用上一间的座位和画面 */
 export default function LivePage() {
+  return <Room key={useLocation().pathname} />;
+}
+
+function Room() {
   const { code = '' } = useParams();
   const [query] = useSearchParams();
   const watchKey = query.get('k');
@@ -37,7 +42,7 @@ export default function LivePage() {
   const seated = useLocation().pathname.startsWith('/table/');
   const [seat] = useState(() => (seated ? savedSeat(code) : null));
   const source: LiveSource = { code, watchKey, god, token: seat?.token };
-  const { live, events, clockOffset, error } = useLive(source);
+  const { live, events, clockOffset, error } = useLive(seated && !seat ? null : source);
   const now = useServerNow(clockOffset);
 
   useEffect(() => { document.title = `${code} · 蚀夜`; return () => { document.title = '蚀夜'; }; }, [code]);
@@ -114,7 +119,10 @@ function Table({ source, back, live, events, clockOffset, now, offline, god, set
     setBusy(true);
     const order = list.toSorted((a, b) => a - b);
     stage.current?.commit(order);
-    setRefused(await act({ action: 'play', cards: order.map((i) => i + 1) }));
+    const refusal = await act({ action: 'play', cards: order.map((i) => i + 1) });
+    // 没打成：别让画面记着这几张
+    if (refusal) stage.current?.commit([]);
+    setRefused(refusal);
     setBusy(false);
   };
   const call = async () => {
@@ -237,7 +245,9 @@ function Table({ source, back, live, events, clockOffset, now, offline, god, set
 /** 画面底部的一行：现在在等什么 */
 function Status({ source, back, onRun, live, seconds, lastCards, winner }: { source: LiveSource; back: string; onRun: (op: HostOp) => void; live: Live; seconds: number | null; lastCards: HostView['lastCards']; winner: number | null }) {
   const { room, view, host, seats, me } = live;
-  const [sitting, setSitting] = useState(false);
+  // 开房时想顺便坐下却没坐成：直接打开入座框，说明原因
+  const seatProblem = (useLocation().state as { seatProblem?: string } | null)?.seatProblem ?? '';
+  const [sitting, setSitting] = useState(seatProblem !== '');
   const navigate = useNavigate();
   const line = (children: ReactNode) => (
     <div className="pointer-events-none absolute inset-x-3 bottom-4 flex justify-center"><div className="glass flex animate-rise items-center gap-3 rounded-full px-4 py-2 text-sm">{children}</div></div>
@@ -283,8 +293,8 @@ function Status({ source, back, onRun, live, seconds, lastCards, winner }: { sou
               <CopyButton text={host.inviteMessage} label="邀请 agent" size="sm" variant="secondary" />
               <CopyButton text={host.watchUrl} label="观战链接" size="sm" variant="ghost" />
             </div>
-            <Dialog open={sitting} onOpenChange={setSitting} title="坐下来打牌" description="坐下以后，你和别人一样只能看到自己的手牌，也不能再看所有人的牌。">
-              <SitForm label="坐下" onSit={async (name) => { await api.sit(room.roomCode, name); setSitting(false); }} />
+            <Dialog open={sitting && !me} onOpenChange={setSitting} title="坐下来打牌" description="坐下以后，你和别人一样只能看到自己的手牌，也不能再看所有人的牌。">
+              <SitForm label="坐下" problem={seatProblem} onSit={async (name) => { await api.sit(room.roomCode, name); setSitting(false); }} />
             </Dialog>
           </>
         )}

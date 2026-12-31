@@ -1,4 +1,4 @@
-// 全局唯一：固定牌桌、房间索引、已销毁房间码（墓碑）、报告存档、登录失败计数、每日清理。
+// 全局唯一：固定牌桌、房间索引、已销毁房间码（墓碑）、报告存档、登录错误次数和拉黑名单、每日清理。
 import { DurableObject } from 'cloudflare:workers';
 import type { ErrorCode, Mode, RoomConfig } from '../engine/index.ts';
 import type { Env } from '../env.ts';
@@ -6,18 +6,20 @@ import type { RoomStatus } from '../room/model.ts';
 import { SlidingWindow } from '../api/ratelimit.ts';
 import { Waiters } from '../room/waiters.ts';
 import { sendRoomOpen } from '../room/notify.ts';
+import { CODE_ALPHABET, randomString } from '../room/ids.ts';
 import { publicMember, TableError, TableStore, type Credential } from './table.ts';
-import type { Member, NewRoom, RegisterRequest, RegistryResult, RoomIndex, TableInfo } from './types.ts';
+import type { LoginResult, Member, NewRoom, RegisterRequest, RegistryResult, RoomIndex, TableInfo } from './types.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
 export const KEEP_MS = 90 * DAY_MS;
 const ONLINE_MS = 75_000;
+/** 管理密码第几次输错就拉黑 */
+const LOGIN_CHANCES = 2;
 /** 算作“在猜钥匙或号码”的错误 */
 const GUESS_ERRORS: ReadonlySet<ErrorCode> = new Set(['BAD_INVITE', 'NOT_REGISTERED', 'NUMBER_TAKEN']);
 
 export class RegistryDO extends DurableObject<Env> {
   private readonly sql: SqlStorage;
-  private readonly logins = new SlidingWindow(10, 10 * 60_000);
   private readonly table: TableStore;
   /** 用错钥匙、猜号码的次数，按来源限制 */
   private readonly guesses = new SlidingWindow(30, 10 * 60_000);
@@ -37,6 +39,7 @@ export class RegistryDO extends DurableObject<Env> {
           joined INTEGER NOT NULL, created_at INTEGER NOT NULL, closed_at INTEGER
         );
         CREATE TABLE IF NOT EXISTS reports (room_id TEXT PRIMARY KEY, room_code TEXT NOT NULL, created_at INTEGER NOT NULL, json TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS logins (ip TEXT PRIMARY KEY, wrong INTEGER NOT NULL, code TEXT, at INTEGER NOT NULL);
       `);
       this.table.createTables();
       if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + DAY_MS);
@@ -204,14 +207,26 @@ export class RegistryDO extends DurableObject<Env> {
     }
   }
 
-  // ---------- 登录失败次数 ----------
+  // ---------- 房主登录 ----------
 
-  loginAllowed(ip: string): boolean {
-    return !this.logins.isFull(ip, Date.now());
-  }
-
-  loginFailed(ip: string): void {
-    this.logins.allow(ip, Date.now());
+  /**
+   * 判一次登录。从头到尾没有等待，所以同时来多少次都是一个一个判：
+   * 第一次错给机会，第二次错就拉黑；拉黑之后密码对了也不说，直到有人在 Cloudflare 后台填上解除码。
+   */
+  login(ip: string, right: boolean, unban: readonly string[]): LoginResult {
+    const row = this.sql.exec('SELECT wrong, code FROM logins WHERE ip = ?', ip).toArray()[0] as { wrong: number; code: string | null } | undefined;
+    const freed = row?.code != null && unban.includes(row.code);
+    if (row?.code != null && !freed) return { state: 'banned', code: row.code };
+    if (freed) this.sql.exec('DELETE FROM logins WHERE ip = ?', ip);
+    if (right) {
+      this.sql.exec('DELETE FROM logins WHERE ip = ?', ip);
+      return { state: 'ok' };
+    }
+    const wrong = (freed ? 0 : row?.wrong ?? 0) + 1;
+    // 每次拉黑都是新的解除码：后台里留着用过的旧码，也放不出下一次
+    const code = wrong >= LOGIN_CHANCES ? `${randomString(CODE_ALPHABET, 4)}-${randomString(CODE_ALPHABET, 4)}` : null;
+    this.sql.exec('INSERT OR REPLACE INTO logins (ip, wrong, code, at) VALUES (?, ?, ?, ?)', ip, wrong, code, Date.now());
+    return code === null ? { state: 'wrong' } : { state: 'banned', code };
   }
 
   override async alarm(): Promise<void> {
