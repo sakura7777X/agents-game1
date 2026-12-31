@@ -70,11 +70,13 @@ async function play({ page, shot }: Awaited<ReturnType<typeof open>>, who: strin
     if (turns <= 6) await shot(`turn${turns}`);
     if ((await callButton.count()) && (turns % 3 === 0 || !(await playButton.count()))) { await callButton.click().then(() => did(`${who} 质疑`), () => undefined); }
     else {
-      // 点画布上自己那排牌的中间
+      // 点画布上自己那排牌的中间，先等牌发到手里
+      if (who === fancy) await page.waitForTimeout(6_000);
       const y = who === 'guest' ? 0.76 : 0.80;
       if (who !== fancy) { await page.getByRole('button', { name: /^第 1 张/ }).click().then(() => did(`${who} 朴素版点牌`), () => undefined); }
       else if (who === 'guest') await page.touchscreen.tap(box.width / 2, box.height * y); else await page.mouse.click((box.width - 0) * 0.5 * (await page.locator('aside').count() ? 0.61 : 1), box.height * y);
-      await page.waitForTimeout(500);
+      // 没有显卡时一帧要画一两秒，多等一会儿再看有没有选中
+      await page.locator('[aria-pressed=true][aria-label^="第"]').first().waitFor({ state: 'attached', timeout: who === fancy ? 6_000 : 1_000 }).catch(() => undefined);
       const chosen = await page.locator('[aria-pressed=true][aria-label^="第"]').count();
       if (chosen > 0) { if (who === fancy) did(`${who} 点画面选中牌`); }
       else { did(`${who} 点画面没选中`); await page.getByRole('button', { name: /^第 1 张/ }).evaluate((b: HTMLElement) => b.click()).catch(() => undefined); }

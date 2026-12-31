@@ -57,7 +57,7 @@ export function NameTag({ seat, shown, seconds, active, hand, speech }: NameTagP
   return (
     <div className="flex flex-col items-center gap-1.5 pb-1">
       {speech && <Bubble key={speech.key} text={speech.text} color={color} />}
-      <div className={cn('on-scene flex max-w-32 flex-col items-center gap-1 rounded-lg px-2 py-1 text-center transition-colors duration-500 sm:max-w-44', active ? 'bg-black/60' : 'bg-black/30', !alive && 'opacity-50')}>
+      <div className={cn('on-scene flex max-w-32 flex-col items-center gap-1 rounded-lg px-2 py-1 text-center transition-colors duration-500 sm:max-w-44', active ? 'bg-black/70' : 'bg-black/50', !alive && 'opacity-50')}>
         <span className="flex max-w-full items-center gap-1.5 text-[13px] leading-tight font-medium sm:text-sm">
           {seat.isNpc && <Bot className="size-3.5 shrink-0 text-muted" aria-label="电脑玩家" />}
           {seat.isHuman && <UserRound className="size-3.5 shrink-0 text-muted" aria-label="真人" />}
@@ -91,7 +91,7 @@ export function CaptionView({ caption, playing = false }: { caption: Caption; pl
   return (
     <div
       key={caption.id} aria-live="polite"
-      className={cn('pointer-events-none absolute inset-x-0 px-4 text-center', caption.stay ? 'animate-rise' : 'animate-cue', (playing ? { center: 'top-[13%]', lower: 'bottom-28', raised: 'bottom-32' } : { center: 'max-sm:bottom-0 max-sm:bg-gradient-to-t max-sm:from-black/75 max-sm:to-transparent max-sm:pt-14 max-sm:pb-5 sm:top-[13%]', lower: 'bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent pt-14 pb-5', raised: 'bottom-32' })[caption.place])}
+      className={cn('pointer-events-none absolute inset-x-0 px-4 text-center', caption.stay ? 'animate-rise' : 'animate-cue', (playing ? { center: 'top-[13%]', lower: 'bottom-24 pt-8 pb-4 bg-[radial-gradient(50%_60%_at_50%_50%,#000b,transparent)]', raised: 'bottom-32' } : { center: 'max-sm:bottom-0 max-sm:bg-gradient-to-t max-sm:from-black/75 max-sm:to-transparent max-sm:pt-14 max-sm:pb-5 sm:top-[13%]', lower: 'bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent pt-14 pb-5', raised: 'bottom-32' })[caption.place])}
     >
       <p className={cn('truncate font-display text-5xl leading-tight font-semibold tracking-[0.16em] sm:text-7xl', caption.place === 'lower' && 'text-4xl sm:text-6xl', caption.stay && 'text-3xl tracking-[0.08em] sm:text-4xl', caption.place === 'raised' && 'sm:text-5xl', TONE[caption.tone])}>{caption.title}</p>
       <p className="on-scene mt-1 text-sm text-foreground/90 sm:text-lg">{caption.sub}</p>
