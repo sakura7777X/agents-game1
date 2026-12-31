@@ -12,7 +12,7 @@ export interface LiveState {
 
 const RETRY_MS = 2_000;
 
-export function useLive({ code, watchKey, god }: LiveSource): LiveState {
+export function useLive({ code, watchKey, god, token }: LiveSource): LiveState {
   const [state, setState] = useState<LiveState>({ live: null, events: [], clockOffset: 0, error: null });
   const events = useRef<Live['events']>([]);
   const room = useRef('');
@@ -25,7 +25,7 @@ export function useLive({ code, watchKey, god }: LiveSource): LiveState {
       let revision = 0;
       while (!abort.signal.aborted) {
         try {
-          const live = await api.live({ code, watchKey, god }, events.current.at(-1)?.seq ?? 0, revision, abort.signal);
+          const live = await api.live({ code, watchKey, god, token }, events.current.at(-1)?.seq ?? 0, revision, abort.signal);
           revision = live.revision;
           const last = events.current.at(-1)?.seq ?? 0;
           const fresh = live.events.filter((e) => e.seq > last);
@@ -41,7 +41,7 @@ export function useLive({ code, watchKey, god }: LiveSource): LiveState {
       }
     })();
     return () => abort.abort();
-  }, [code, watchKey, god]);
+  }, [code, watchKey, god, token]);
 
   return state;
 }

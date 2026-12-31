@@ -3,6 +3,15 @@ import type { Card, GameEvent, Seat, Suit, Verdict } from '../engine/types.ts';
 import type { RoomData } from '../room/model.ts';
 import type { Award, Report, ReportGame, ReportRound, ReportStep, SeatStats } from './types.ts';
 
+/** 早期版本的战报里，三种牌型都留着印记；只保留当轮真正生效的那张 */
+export function tidyMarks(report: Report): Report {
+  for (const round of report.games.flatMap((g) => g.rounds)) {
+    const cards = [...Object.values(round.hands).flat(), ...round.steps.flatMap((x) => ('cards' in x ? x.cards : []))];
+    for (const c of cards) if (!round.devil || c.kind !== round.suit) delete c.mark;
+  }
+  return report;
+}
+
 export function buildReport(data: RoomData): Report {
   const { record, players, events } = data;
   const games = record.games.map((g): ReportGame => {
@@ -17,7 +26,7 @@ export function buildReport(data: RoomData): Report {
   return {
     roomCode: record.roomCode, mode: record.config.mode, config: record.config, aborted: record.aborted,
     startedAt: record.startedAt, finishedAt: record.finishedAt,
-    players: players.map((p) => ({ seat: p.seat, name: p.name, model: p.model ?? null, isNpc: p.isNpc, everDelegated: p.everDelegated, timeouts: p.totalTimeouts })),
+    players: players.map((p) => ({ seat: p.seat, name: p.name, model: p.model ?? null, isNpc: p.isNpc, ...(p.isHuman ? { isHuman: true } : {}), everDelegated: p.everDelegated, timeouts: p.totalTimeouts })),
     stats, awards: awards(stats), games,
   };
 }

@@ -1,7 +1,7 @@
 // 战报的数据结构，网页也用。
 import type { Card, Mode, RoomConfig, Seat, Suit, Verdict } from '../engine/types.ts';
 
-export interface ReportPlayer { seat: Seat; name: string; model: string | null; isNpc: boolean; everDelegated: boolean; timeouts: number }
+export interface ReportPlayer { seat: Seat; name: string; model: string | null; isNpc: boolean; isHuman?: boolean; everDelegated: boolean; timeouts: number }
 
 export type ReportStep =
   | { kind: 'play'; seat: Seat; cards: Card[]; verdict: Verdict; left: number; ts: number }

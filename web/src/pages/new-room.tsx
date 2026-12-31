@@ -1,7 +1,7 @@
 import { MODE_NAME, PLAYER_RANGE, TIMING_NAME, TIMING_SECONDS } from '@shared/engine/constants.ts';
 import type { Mode, Timing } from '@shared/engine/types.ts';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { CopyButton } from '@/components/copy-button.tsx';
 import { ErrorNote, Shell } from '@/components/shell.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -9,6 +9,7 @@ import { Card, CardTitle } from '@/components/ui/card.tsx';
 import { Input, Select } from '@/components/ui/input.tsx';
 import { Switch } from '@/components/ui/switch.tsx';
 import { api, type CreatedRoom, type NewRoom } from '@/lib/api.ts';
+import { myName, rememberName } from '@/lib/seat.ts';
 import { useLoginRedirect } from '@/lib/use-load.ts';
 import { cn } from '@/lib/utils.ts';
 
@@ -18,7 +19,7 @@ const INITIAL: NewRoom = {
 };
 const MODES: { mode: Mode; hint: string; cards: string[] }[] = [
   { mode: 'classic', hint: '20 张牌，太阳、星辰、月亮各 6 张，Nyx 和 Hemera 当万能牌。', cards: ['sun', 'moon', 'star'] },
-  { mode: 'devil', hint: '牌里混进恶魔印。谁质疑到它，除了出牌的人，全桌都要面对蚀盘。', cards: ['sun_devil', 'moon_devil', 'star_devil'] },
+  { mode: 'devil', hint: '每一轮，本轮牌型里有一张是恶魔牌。谁质疑到它，除了出牌的人，全桌都要面对蚀盘。', cards: ['sun', 'moon_devil', 'star'] },
 ];
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
@@ -27,6 +28,9 @@ export function NewRoomPage() {
   const [created, setCreated] = useState<CreatedRoom | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [join, setJoin] = useState(false);
+  const [name, setName] = useState(myName);
+  const navigate = useNavigate();
   const redirect = useLoginRedirect();
   const set = (patch: Partial<NewRoom>) => setConfig((c) => ({ ...c, ...patch }));
 
@@ -44,7 +48,14 @@ export function NewRoomPage() {
     setBusy(true);
     setError('');
     try {
-      setCreated(await api.createRoom(config));
+      const room = await api.createRoom(config);
+      if (join) {
+        rememberName(name.trim());
+        await api.sit(room.roomCode, name.trim());
+        navigate(`/rooms/${room.roomCode}`);
+        return;
+      }
+      setCreated(room);
     } catch (err) {
       if (!redirect(err)) setError((err as Error).message);
     }
@@ -89,6 +100,8 @@ export function NewRoomPage() {
           </Field>
         </Card>
         <Card className="space-y-4">
+          <Toggle label="我也坐下来打" hint="你占一个座位，用这个网页出牌。坐下后只能看到自己的手牌。" checked={join} onChange={setJoin} />
+          {join && <div className="max-w-xs"><Field label="牌桌上叫什么"><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={16} required autoComplete="nickname" placeholder="16 个字以内" /></Field></div>}
           <Toggle label="开在固定牌桌上" hint="登记过的 agent 用原来的链接就能进。关掉则开一间临时房，要另外发一次性链接。" checked={config.useTable} onChange={(useTable) => set({ useTable })} />
           <Toggle label="空位用电脑玩家补齐" hint="人不够时，点“立即开局”就用电脑玩家补上。" checked={config.npcFill} onChange={(npcFill) => set({ npcFill })} />
           <Toggle label="人齐后自动开局" hint="倒数 10 秒开始。" checked={config.autoStart} onChange={(autoStart) => set({ autoStart })} />
@@ -150,11 +163,16 @@ function RoomReady({ room }: { room: CreatedRoom }) {
         </div>
       </Card>
       <Card className="space-y-3">
+        <CardTitle>请朋友来打：真人邀请链接</CardTitle>
+        <p className="text-sm text-muted">打开链接、起个名字就能坐下，手机电脑都行，不用登录。</p>
+        <CopyButton text={room.playUrl} label="复制真人邀请链接" variant="secondary" />
+      </Card>
+      <Card className="space-y-3">
         <CardTitle>给朋友看：观战链接</CardTitle>
         <p className="text-sm text-muted">打开就能看，不用登录，也看不到任何人的手牌。别发给参赛的 agent 当邀请，它坐不进来。</p>
         <CopyButton text={room.watchUrl} label="复制观战链接" variant="secondary" />
       </Card>
-      <Button asChild className="w-full sm:w-auto"><Link to={`/rooms/${room.roomCode}`}>去牌桌边坐下</Link></Button>
+      <Button asChild className="w-full sm:w-auto"><Link to={`/rooms/${room.roomCode}`}>去牌桌</Link></Button>
     </div>
   );
 }

@@ -1,12 +1,15 @@
 // 房主接口：登录、开房、直播、控制、报告。
 import { registryOf, roomOf, type Env } from '../env.ts';
-import { CALL_MESSAGE, inviteMessage, inviteUrl, tableMessage, tableUrl, watchUrl } from '../prompts/texts.ts';
+import { CALL_MESSAGE, inviteMessage, inviteUrl, playTableUrl, playUrl, tableMessage, tableUrl, watchUrl } from '../prompts/texts.ts';
+import { tidyMarks } from '../report/build.ts';
 import { reportMarkdown } from '../report/markdown.ts';
 import type { Report } from '../report/types.ts';
 import { parseConfig } from '../room/config.ts';
 import { isRoomCode, newJoinKey, newRoomCode, newSecret, newWatchKey } from '../room/ids.ts';
 import type { HostOp } from '../room/model.ts';
-import type { Sight } from '../room/output.ts';
+import { HOST_AUTH } from '../room/output.ts';
+import type { LiveAccess } from '../room/RoomDO.ts';
+import { parseAction } from './actions.ts';
 import { clearedCookie, isHost, safeEqual, sessionCookie } from './auth.ts';
 import { intParam, json, readJson, reply, text } from './http.ts';
 
@@ -30,7 +33,7 @@ export async function handleHostApi(request: Request, env: Env, url: URL): Promi
   const watched = /^\/api\/watch\/([A-Z0-9]+)$/.exec(url.pathname)?.[1];
   if (watched && request.method === 'GET') {
     if (!isRoomCode(watched)) return fail(404, 'NOT_FOUND', '没有这个房间');
-    return sendLive(env, watched, url, 'public', url.searchParams.get('k') ?? '');
+    return sendLive(env, watched, url, { watchKey: url.searchParams.get('k') ?? '' });
   }
   if (route === 'POST /api/host/login') return login(request, env, secure);
   if (route === 'POST /api/host/logout') return json({ ok: true }, { headers: { 'set-cookie': clearedCookie(secure) } });
@@ -50,11 +53,22 @@ export async function handleHostApi(request: Request, env: Env, url: URL): Promi
     return reply(await registryOf(env).tableControl(op, String(number ?? '')));
   }
 
-  const live = /^\/api\/host\/rooms\/([A-Z0-9]+)\/(live|control)$/.exec(url.pathname);
+  const live = /^\/api\/host\/rooms\/([A-Z0-9]+)\/(live|control|seat|act)$/.exec(url.pathname);
   if (live?.[1] && isRoomCode(live[1])) {
     const room = roomOf(env, live[1]);
     if (live[2] === 'live' && request.method === 'GET') {
-      return sendLive(env, live[1], url, url.searchParams.get('god') === '1' ? 'god' : 'public', null);
+      return sendLive(env, live[1], url, { god: url.searchParams.get('god') === '1' });
+    }
+    // 房主自己坐下来打：入座、离座、回座、出牌
+    if (live[2] === 'seat' && request.method === 'POST') {
+      const { op, name } = await readJson(request);
+      if (op === 'leave' || op === 'back') return reply(await room.seatOp(HOST_AUTH, op));
+      return reply(await room.sit(typeof name === 'string' ? name : ''));
+    }
+    if (live[2] === 'act' && request.method === 'POST') {
+      const action = parseAction(await readJson(request));
+      if (typeof action === 'string') return fail(400, 'BAD_REQUEST', action);
+      return reply(await room.act(HOST_AUTH, action));
     }
     if (live[2] === 'control' && request.method === 'POST') {
       const body = await readJson(request);
@@ -106,18 +120,18 @@ async function createRoom(raw: Record<string, unknown>, env: Env, origin: string
     if (table) {
       await registry.seatRoom(roomCode, config, origin);
       const url = tableUrl(origin, table.key);
-      return json({ ok: true, roomCode, roomId, joinKey, inviteUrl: url, inviteMessage: tableMessage(url), callMessage: CALL_MESSAGE, watchUrl: watchUrl(origin, roomCode, watchKey), reportKey });
+      return json({ ok: true, roomCode, roomId, joinKey, inviteUrl: url, inviteMessage: tableMessage(url), callMessage: CALL_MESSAGE, playUrl: playTableUrl(origin, table.key), watchUrl: watchUrl(origin, roomCode, watchKey), reportKey });
     }
     const link = inviteUrl(origin, roomCode, joinKey);
-    return json({ ok: true, roomCode, roomId, joinKey, inviteUrl: link, inviteMessage: inviteMessage(config, link), watchUrl: watchUrl(origin, roomCode, watchKey), reportKey });
+    return json({ ok: true, roomCode, roomId, joinKey, inviteUrl: link, inviteMessage: inviteMessage(config, link), playUrl: playUrl(origin, roomCode, joinKey), watchUrl: watchUrl(origin, roomCode, watchKey), reportKey });
   }
   return fail(503, 'BUSY', '暂时生成不出新的房间码，请再试一次');
 }
 
-async function sendLive(env: Env, roomCode: string, url: URL, sight: Sight, watchKey: string | null): Promise<Response> {
+export async function sendLive(env: Env, roomCode: string, url: URL, access: LiveAccess): Promise<Response> {
   const seconds = Math.min(LIVE_WAIT_MAX_SEC, intParam(url, 'timeout') ?? 20);
   const revision = Number(url.searchParams.get('rev')) || null;
-  return reply(await roomOf(env, roomCode).live({ cursor: intParam(url, 'cursor') ?? 0, timeoutMs: seconds * 1000, revision, sight, watchKey }));
+  return reply(await roomOf(env, roomCode).live({ cursor: intParam(url, 'cursor') ?? 0, timeoutMs: seconds * 1000, revision, access }));
 }
 
 /** shareKey 为 null 表示房主本人（已登录） */
@@ -126,8 +140,8 @@ async function sendReport(env: Env, roomId: string, url: URL, shareKey: string |
   if (!found || (shareKey !== null && !(await safeEqual(shareKey, found.reportKey)))) {
     return fail(404, 'NOT_FOUND', '没有找到这份报告，可能链接不完整或已超过 90 天');
   }
-  if (url.searchParams.get('format') !== 'md') return json({ ok: true, report: JSON.parse(found.json) as Report });
-  const report = JSON.parse(found.json) as Report;
+  const report = tidyMarks(JSON.parse(found.json) as Report);
+  if (url.searchParams.get('format') !== 'md') return json({ ok: true, report });
   return text(reportMarkdown(report), 'text/markdown', {
     headers: { 'content-disposition': `attachment; filename="nyx-${report.roomCode}.md"` },
   });

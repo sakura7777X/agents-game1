@@ -9,7 +9,7 @@ export type Seat = number;
 
 export interface Card {
   kind: Kind;
-  /** 恶魔模式：每种牌型各有一张带恶魔印 */
+  /** 这一轮的恶魔牌：恶魔模式下，本轮牌型里有一张带恶魔印 */
   mark?: true;
 }
 
@@ -32,6 +32,8 @@ export interface Player {
   name: string;
   model?: string;
   isNpc: boolean;
+  /** 坐在网页前的真人 */
+  isHuman?: boolean;
   /** 暂由 NPC 托管 */
   delegated: boolean;
   tokenHash: string;

@@ -1,5 +1,5 @@
 // 三维牌桌：画布、名牌跟随，以及根据机器快慢自动调整清晰度。
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import * as THREE from 'three';
 import type { Live } from '@/lib/api.ts';
 import { loadAssets } from '@/scene/assets.ts';
@@ -13,20 +13,26 @@ interface Props {
   /** 这台设备放不了三维画面 */
   onUnsupported: () => void;
   tags: { seat: number; node: ReactNode }[];
+  onStage?: (stage: Stage | null) => void;
+  /** 自己的手牌被点了一下，或被往上甩出去 */
+  onCard?: (i: number) => void;
+  onFlick?: (i: number) => void;
 }
 
+/** 往上拖过屏幕高度的这么多，就算甩出去 */
+const FLICK = 0.14;
 const EDGE = 8;
 /** 名牌不能压到顶上的信息栏 */
 const TOP = 58;
 
-export function TableScene({ live, events, clockOffset, onCue, onUnsupported, tags }: Props) {
+export function TableScene({ live, events, clockOffset, onCue, onUnsupported, tags, onStage, onCard, onFlick }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const tagEls = useRef(new Map<number, HTMLDivElement>());
   const [stage, setStage] = useState<Stage | null>(null);
   const [progress, setProgress] = useState(0);
-  const callbacks = useRef({ onCue, onUnsupported });
-  callbacks.current = { onCue, onUnsupported };
+  const callbacks = useRef({ onCue, onUnsupported, onStage, onCard, onFlick });
+  callbacks.current = { onCue, onUnsupported, onStage, onCard, onFlick };
   const turn = useRef<number | null>(null);
   const devil = live.room.config.mode === 'devil';
 
@@ -57,6 +63,7 @@ export function TableScene({ live, events, clockOffset, onCue, onUnsupported, ta
 
       let before = performance.now();
       let slow = 0;
+      let plain = touch;
       let shownTurn: number | null | undefined;
       const spot = { x: 0, y: 0, behind: false };
       const loop = (now: number) => {
@@ -66,7 +73,12 @@ export function TableScene({ live, events, clockOffset, onCue, onUnsupported, ta
         const dt = Math.min(gap / 1000, 0.1);
         // 连着很多帧都慢，就把画面调糊一点换流畅
         slow = gap > 28 && gap < 400 ? slow + 1 : Math.max(0, slow - 0.5);
-        if (slow > 45 && ratio > 0.8) {
+        if (slow > 45 && !plain) {
+          // 先关倒影，还慢再降清晰度
+          plain = true;
+          slow = 0;
+          s.simplify();
+        } else if (slow > 45 && ratio > 0.8) {
           ratio = Math.max(0.8, ratio * 0.8);
           slow = 0;
           s.setSize(el.clientWidth, el.clientHeight, ratio);
@@ -88,6 +100,7 @@ export function TableScene({ live, events, clockOffset, onCue, onUnsupported, ta
       };
       frame = requestAnimationFrame(loop);
       setStage(s);
+      callbacks.current.onStage?.(s);
     }, () => { if (!stopped) callbacks.current.onUnsupported(); });
 
     return () => {
@@ -96,14 +109,55 @@ export function TableScene({ live, events, clockOffset, onCue, onUnsupported, ta
       watcher.disconnect();
       if (made) made.dispose(); else renderer.dispose();
       setStage(null);
+      callbacks.current.onStage?.(null);
     };
   }, [devil]);
+
+  // 鼠标和手指摸自己的手牌
+  const grip = useRef<{ i: number; x: number; y: number; moved: boolean } | null>(null);
+  const [over, setOver] = useState(false);
+  const spotOf = (e: PointerEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, h: r.height };
+  };
+  const hand = stage && live.me && onCard ? {
+    onPointerDown: (e: PointerEvent<HTMLElement>) => {
+      const { x, y } = spotOf(e);
+      const i = stage.pick(x, y);
+      if (i === null) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      grip.current = { i, x: e.clientX, y: e.clientY, moved: false };
+    },
+    onPointerMove: (e: PointerEvent<HTMLElement>) => {
+      const { x, y, h } = spotOf(e);
+      const g = grip.current;
+      if (!g) {
+        const i = e.pointerType === 'mouse' ? stage.pick(x, y) : null;
+        stage.setHover(i, x, y);
+        setOver(i !== null);
+        return;
+      }
+      const [dx, dy] = [(e.clientX - g.x) / h, (e.clientY - g.y) / h];
+      if (Math.hypot(dx, dy) * h > 9) g.moved = true;
+      if (g.moved) stage.setDrag({ i: g.i, dx, dy });
+    },
+    onPointerUp: (e: PointerEvent<HTMLElement>) => {
+      const g = grip.current;
+      grip.current = null;
+      if (!g) return;
+      stage.setDrag(null);
+      if (!g.moved) callbacks.current.onCard?.(g.i);
+      else if ((g.y - e.clientY) / spotOf(e).h > FLICK) callbacks.current.onFlick?.(g.i);
+    },
+    onPointerCancel: () => { grip.current = null; stage.setDrag(null); },
+    onPointerLeave: () => { stage.setHover(null); setOver(false); },
+  } : {};
 
   useFeed(stage, live, events, clockOffset);
   useEffect(() => { turn.current = live.view?.turn ?? null; }, [live.view?.turn]);
 
   return (
-    <div ref={box} className="absolute inset-0 overflow-hidden">
+    <div ref={box} className="absolute inset-0 touch-none overflow-hidden select-none" style={{ cursor: over ? 'pointer' : undefined }} {...hand}>
       <canvas ref={canvas} className="block size-full transition-opacity duration-1000" style={{ opacity: stage ? 1 : 0 }} aria-label="三维牌桌" role="img" />
       {!stage && (
         <div className="absolute inset-0 grid place-items-center">
@@ -135,14 +189,16 @@ function useFeed(stage: Stage | null, live: Live, events: Live['events'], clockO
     if (!stage) return;
     stage.clockOffset = clockOffset;
     const { view } = live;
+    const self = live.me?.seat ?? null;
+    stage.nextSelf = self;
     const last = events.at(-1)?.seq ?? 0;
     if (!view) {
-      stage.setSeats(live.seats.map((s) => s.seat));
+      stage.setSeats(live.seats.map((s) => s.seat), self);
       fed.current = { stage, seq: last };
       return;
     }
     if (fed.current.stage !== stage) {
-      stage.setSeats(view.seats.map((s) => s.seat));
+      stage.setSeats(view.seats.map((s) => s.seat), self);
       stage.sync(view);
       fed.current = { stage, seq: last };
       return;

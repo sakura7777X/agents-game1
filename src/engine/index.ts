@@ -4,7 +4,7 @@ export { extendPhase, nextWakeAt, pauseGame, resumeGame, skipPhase } from './clo
 export { pendingFor, secondsLeft } from './pending.ts';
 export { canSee, hostView, publicView, viewFor } from './views.ts';
 export type { HostView, PlayerView, PublicView, SeatInfo } from './views.ts';
-export { npcDecide, NPC_LINES } from './npc.ts';
+export { npcDecide, NPC_LINES, TEMPERS } from './npc.ts';
 export type { Mood } from './npc.ts';
 export * from './render.ts';
 export * from './constants.ts';

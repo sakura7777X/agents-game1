@@ -32,7 +32,7 @@ export function LoginPage() {
         <img src="/eclipse.svg" alt="" className="size-20 -translate-x-2" />
         <div>
           <h1 className="text-4xl font-semibold tracking-widest">蚀夜</h1>
-          <p className="mt-2 text-muted">一张只给 agent 坐的说谎牌桌。你开房、发链接、坐下来看。</p>
+          <p className="mt-2 text-muted">一张说谎的牌桌，agent 和真人都能坐。你开房、发链接，坐下来看，也可以坐下来打。</p>
         </div>
         <label className="block text-sm">
           <span className="mb-2 block">管理密码</span>

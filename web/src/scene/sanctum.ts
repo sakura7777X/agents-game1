@@ -4,8 +4,8 @@ import type { Assets } from './assets.ts';
 import { FLOOR_Y, TABLE_R } from './layout.ts';
 
 /** 日食挂在正后方 */
-const SUN_DIR = new THREE.Vector3(0, 0.105, -1).normalize();
-const WATER_Y = FLOOR_Y - 0.42;
+export const SUN_DIR = new THREE.Vector3(0, 0.105, -1).normalize();
+export const WATER_Y = FLOOR_Y - 0.42;
 
 /** 天空颜色：天幕和水面倒影共用同一段 */
 const SKY = /* glsl */`
@@ -20,17 +20,30 @@ vec3 sky(vec3 d) {
   float cloud = texture2D(uNoise, vec2(d.x * 0.42 + uTime * 0.0016, d.y * 1.05)).r * 0.6 + texture2D(uNoise, vec2(d.x * 1.1 - uTime * 0.0025, d.y * 2.6)).g * 0.4;
   float band = smoothstep(0.42, 0.72, cloud) * smoothstep(0.62, 0.02, h);
   c = mix(c, c * 0.45 + (vec3(0.30, 0.165, 0.085) * pow(s, 9.0) + vec3(0.020, 0.020, 0.036)), band * 0.75);
-  float veil = smoothstep(0.46, 0.80, texture2D(uNoise, d.xy * 0.55 + 0.3).b) * smoothstep(0.10, 0.45, h);
-  c += vec3(0.020, 0.018, 0.048) * veil;
+  // 一条斜斜的银河：几层噪声叠出来的星云，中间夹着暗尘
+  vec2 g = vec2(dot(d.xy, vec2(0.78, 0.62)), dot(d.xy, vec2(-0.62, 0.78)));
+  float river = exp(-pow((g.y - 0.44 + 0.06 * sin(g.x * 5.0)) * 4.2, 2.0));
+  float n1 = texture2D(uNoise, g * vec2(0.9, 1.7) + vec2(uTime * 0.0008, 0.3)).b;
+  float n2 = texture2D(uNoise, g * vec2(2.6, 4.3) - vec2(0.0, uTime * 0.0011)).r;
+  float n3 = texture2D(uNoise, g * vec2(6.5, 9.0) + 0.37).g;
+  float gas = smoothstep(0.28, 0.85, n1 * 0.55 + n2 * 0.32 + n3 * 0.16);
+  float dust = smoothstep(0.44, 0.74, texture2D(uNoise, g * vec2(1.7, 5.2) + 0.61).r * 0.7 + n3 * 0.3);
+  float above = smoothstep(0.05, 0.30, h);
+  c += (mix(vec3(0.030, 0.034, 0.105), vec3(0.135, 0.062, 0.110), smoothstep(0.35, 0.75, n2)) * river * gas * 1.15 + vec3(0.030, 0.052, 0.090) * river * river * 0.5) * (1.0 - dust * 0.72) * above * (1.0 - pow(s, 14.0));
+  c += vec3(0.012, 0.030, 0.042) * smoothstep(0.50, 0.85, n1) * (1.0 - river) * above;
   return c * uDim;
 }
 vec3 stars(vec3 d) {
   vec3 p = d * 190.0; vec3 id = floor(p); vec3 f = fract(p) - 0.5;
   float r = hash(id);
-  float on = step(0.984, r) * smoothstep(0.32, 0.0, length(f));
+  float big = step(0.9985, r);
+  float on = step(0.984, r) * smoothstep(0.32, 0.0, length(f)) + big * (0.012 / (0.02 + dot(f, f) * 9.0)) * smoothstep(0.5, 0.2, length(f));
   float tw = 0.65 + 0.35 * sin(uTime * (0.8 + r * 3.0) + r * 60.0);
   return mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.86, 0.66), fract(r * 91.0)) * on * tw * smoothstep(0.03, 0.22, d.y) * (0.25 + 1.9 * pow(fract(r * 733.0), 3.0));
 }`;
+
+/** 倒影贴图，画面每帧更新；on 为 0 时不用 */
+export interface Reflect { table: { value: THREE.Texture | null }; tableMatrix: { value: THREE.Matrix4 }; water: { value: THREE.Texture | null }; waterMatrix: { value: THREE.Matrix4 }; on: { value: number } }
 
 export class Sanctum extends THREE.Group {
   private readonly shared: { uNoise: { value: THREE.Texture }; uTime: { value: number }; uDim: { value: number } };
@@ -40,7 +53,11 @@ export class Sanctum extends THREE.Group {
   private readonly mist: { mesh: THREE.Sprite; speed: number; x: number }[] = [];
   private readonly dust: THREE.Points;
 
-  constructor(assets: Assets, high: boolean) {
+  readonly water: THREE.Mesh;
+  /** 雾和浮尘：倒影里不用再画一遍 */
+  readonly sprites: THREE.Object3D[] = [];
+
+  constructor(assets: Assets, high: boolean, reflect: Reflect | null) {
     super();
     const s = assets.scene;
     this.shared = { uNoise: { value: s.noise }, uTime: { value: 0 }, uDim: { value: 1 } };
@@ -55,7 +72,30 @@ export class Sanctum extends THREE.Group {
 
     // 日食：黑盘加丝状日冕
     const far = SUN_DIR.clone().multiplyScalar(70);
-    this.corona = new THREE.Mesh(new THREE.PlaneGeometry(23, 23), new THREE.MeshBasicMaterial({ map: s.corona, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false }));
+    this.corona = new THREE.Mesh(new THREE.PlaneGeometry(23, 23), new THREE.ShaderMaterial({
+      blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+      uniforms: { ...this.shared, uMap: { value: s.corona }, uPower: { value: 1.9 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: /* glsl */`
+        uniform sampler2D uMap, uNoise; uniform float uTime, uPower; varying vec2 vUv;
+        void main() {
+          vec2 q = (vUv - 0.5) * 2.0;
+          float r = length(q); float a = atan(q.y, q.x) / 6.28318;
+          vec3 c = texture2D(uMap, vUv).rgb;
+          // 日冕像火一样往外舔：沿半径流动的噪声，角度上拉成丝
+          float x = max(r - 0.397, 0.0);
+          float flow = texture2D(uNoise, vec2(a * 3.0, r * 0.55 - uTime * 0.016)).r * 0.6 + texture2D(uNoise, vec2(a * 9.0 + 0.2, r * 1.3 - uTime * 0.034)).g * 0.4;
+          float reach = 0.10 + 0.30 * smoothstep(0.30, 0.75, texture2D(uNoise, vec2(a * 2.0 + 0.5, uTime * 0.004)).b);
+          float silk = pow(smoothstep(0.32, 0.86, flow), 1.6) * exp(-x / reach) * step(0.392, r);
+          c = c * 0.80 + mix(vec3(1.0, 0.80, 0.56), vec3(0.95, 0.42, 0.16), smoothstep(0.0, 0.34, x)) * silk * 0.62;
+          // 几处喷出来的日珥和一颗“钻石”
+          float flare = pow(max(0.0, sin(a * 6.28318 * 2.0 + 1.1) * sin(a * 6.28318 * 3.0 - 0.4)), 7.0);
+          c += vec3(1.0, 0.36, 0.20) * flare * exp(-x * 34.0) * step(0.394, r) * 0.8;
+          float gem = length(q - 0.402 * vec2(0.78, 0.626));
+          c += vec3(1.0, 0.92, 0.80) * (0.0022 / (gem * gem + 0.0012)) * (0.75 + 0.25 * sin(uTime * 0.9)) * 0.62;
+          gl_FragColor = vec4(c * uPower * smoothstep(1.0, 0.72, r), 1.0);
+        }`,
+    }));
     this.corona.position.copy(far);
     this.corona.lookAt(0, 0, 0);
     const disc = new THREE.Mesh(new THREE.CircleGeometry(23 * 0.1985, 96), new THREE.MeshBasicMaterial({ color: 0x010103, transparent: true, depthWrite: false }));
@@ -66,11 +106,15 @@ export class Sanctum extends THREE.Group {
     this.add(disc, this.corona);
 
     // 静水：倒映天空，日冕拉出一条光路
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(170, 170).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-      uniforms: this.shared,
+    const water = this.water = new THREE.Mesh(new THREE.PlaneGeometry(170, 170).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+      uniforms: { ...this.shared, ...(reflect ? { uMirror: reflect.water, uMirrorMatrix: reflect.waterMatrix, uMirrorOn: reflect.on } : {}) },
+      defines: reflect ? { MIRROR: 1 } : {},
       vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: `${SKY}
         varying vec3 vW;
+        #ifdef MIRROR
+        uniform sampler2D uMirror; uniform mat4 uMirrorMatrix; uniform float uMirrorOn;
+        #endif
         void main() {
           vec3 v = normalize(vW - cameraPosition);
           float dist = length(vW.xz - cameraPosition.xz);
@@ -83,6 +127,14 @@ export class Sanctum extends THREE.Group {
           vec2 off = vec2((r.x - SUN.x) * 5.2, (r.y - SUN.y) * 1.5);
           float path = exp(-dot(off, off) * 7.0);
           c += vec3(1.0, 0.62, 0.30) * path * 0.62 * uDim;
+          #ifdef MIRROR
+          // 柱子和人的真倒影，被水波推得一晃一晃
+          vec4 mp = uMirrorMatrix * vec4(vW, 1.0);
+          vec2 muv = mp.xy / mp.w + n * vec2(0.10, 0.34);
+          vec3 seen = (texture2D(uMirror, muv).rgb * 2.0 + texture2D(uMirror, muv + vec2(0.0, 0.006)).rgb + texture2D(uMirror, muv - vec2(0.0, 0.006)).rgb) * 0.25;
+          float inside = smoothstep(0.0, 0.04, muv.x) * smoothstep(1.0, 0.96, muv.x) * smoothstep(0.0, 0.04, muv.y) * smoothstep(1.0, 0.96, muv.y);
+          c = mix(c, seen * (0.42 + fres * 0.62) + vec3(1.0, 0.62, 0.30) * path * 0.30 * uDim, inside * uMirrorOn * 0.88);
+          #endif
           c = mix(c, sky(normalize(vec3(v.x, 0.004, v.z))) * 0.9, smoothstep(30.0, 78.0, dist));
           gl_FragColor = vec4(c, 1.0);
         }`,
@@ -91,6 +143,9 @@ export class Sanctum extends THREE.Group {
     this.add(water);
 
     this.buildStone(assets);
+    this.buildDebris(assets, high ? 34 : 16);
+    this.buildLanterns(assets);
+    this.meteor = this.buildMeteor();
     this.buildCandles(assets, high);
 
     for (let i = 0; i < 9; i++) {
@@ -99,6 +154,7 @@ export class Sanctum extends THREE.Group {
       m.position.set(x, WATER_Y + 0.9 + (i % 3) * 0.45, -9 - (i % 4) * 3.2);
       m.scale.set(13 + (i % 3) * 4, 4.4, 1);
       this.add(m);
+      this.sprites.push(m);
       this.mist.push({ mesh: m, speed: 0.10 + (i % 4) * 0.035, x });
     }
 
@@ -111,6 +167,7 @@ export class Sanctum extends THREE.Group {
     dustGeo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
     this.dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ map: s.glow, color: 0xffcf8f, size: 0.050, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }));
     this.add(this.dust);
+    this.sprites.push(this.dust);
   }
 
   private buildStone(assets: Assets): void {
@@ -166,6 +223,76 @@ export class Sanctum extends THREE.Group {
     }
   }
 
+  /** 悬在半空的碎石：绕着日食慢慢转，像被什么托着 */
+  private debris: THREE.InstancedMesh | null = null;
+  private readonly rocks: { a: number; r: number; y: number; size: number; spin: number; z: number }[] = [];
+  private buildDebris(assets: Assets, n: number): void {
+    const g = new THREE.IcosahedronGeometry(1, 2);
+    const p = g.getAttribute('position') as THREE.BufferAttribute;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      // 几刀平面切下去，看起来像崩碎的石头
+      const cut = Math.min(1, 0.62 / Math.max(0.01, Math.abs(v.x * 0.8 + v.y * 0.6)), 0.70 / Math.max(0.01, Math.abs(v.z * 0.9 - v.y * 0.44)), 0.66 / Math.max(0.01, Math.abs(v.x * 0.5 - v.z * 0.7 + v.y * 0.5)));
+      v.multiplyScalar(cut * (0.94 + 0.10 * Math.sin(v.x * 9 + v.y * 7) * Math.cos(v.z * 8)));
+      p.setXYZ(i, v.x, v.y, v.z);
+    }
+    g.computeVertexNormals();
+    this.debris = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ map: assets.scene.stone, normalMap: assets.scene.stone_n, color: 0x8f8796, roughness: 0.82, envMapIntensity: 0.9 }), n);
+    this.debris.frustumCulled = false;
+    const rand = seeded(23);
+    for (let i = 0; i < n; i++) {
+      const near = i % 4 === 0;
+      this.rocks.push({ a: rand() * Math.PI * 2, r: 4.2 + rand() * 7.5, y: (near ? 3.6 : 4.6) + (rand() - 0.5) * 2.6, z: near ? -11 - rand() * 4 : -17 - rand() * 12, size: 0.10 + rand() ** 2.4 * (near ? 0.34 : 0.62), spin: 0.05 + rand() * 0.16 });
+    }
+    this.add(this.debris);
+  }
+
+  /** 挂在柱子之间的铜灯：给两侧添一点暖光 */
+  private buildLanterns(assets: Assets): void {
+    const s = assets.scene;
+    const brass = new THREE.MeshStandardMaterial({ color: 0xb98146, metalness: 1, roughness: 0.32, side: THREE.DoubleSide });
+    const turned = (pts: [number, number][]) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)).reverse(), 12);
+    const caps = [turned([[0.02, 0.36], [0.03, 0.31], [0.09, 0.27], [0.15, 0.215], [0.13, 0.20], [0.02, 0.20]]), turned([[0.02, -0.10], [0.13, -0.10], [0.16, -0.12], [0.12, -0.17], [0.05, -0.21], [0.035, -0.26], [0.01, -0.30]])];
+    const bar = new THREE.CylinderGeometry(0.008, 0.008, 0.32, 5);
+    const chain = new THREE.CylinderGeometry(0.006, 0.006, 5, 4);
+    for (const [x, y, z, k] of [[-5.3, 2.35, -6.4, 1.25], [5.5, 2.75, -6.9, 1.2], [-7.4, 1.6, -3.0, 1.1], [7.3, 1.75, -3.3, 1.1], [-2.6, 3.5, -10.5, 1.3], [2.9, 3.2, -10.8, 1.3]] as const) {
+      const g = new THREE.Group();
+      const rope = new THREE.Mesh(chain, brass);
+      rope.position.y = 2.8;
+      g.add(...caps.map((c) => new THREE.Mesh(c, brass)), rope);
+      for (let i = 0; i < 6; i++) {
+        const b = new THREE.Mesh(bar, brass);
+        b.position.set(Math.sin((i / 6) * 6.283) * 0.128, 0.05, Math.cos((i / 6) * 6.283) * 0.128);
+        g.add(b);
+      }
+      const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: s.glow, color: 0xffb45c, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+      flame.position.y = 0.03;
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: s.glow, color: 0xff7a28, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.2 }));
+      halo.position.y = 0.03;
+      g.add(flame, halo);
+      g.scale.setScalar(k);
+      g.position.set(x, y, z);
+      this.add(g);
+      this.lanterns.push(g);
+      this.flames.push({ mesh: flame, halo, seed: x * 7, size: 1.9 });
+    }
+  }
+  private readonly lanterns: THREE.Group[] = [];
+
+  /** 偶尔划过的流星 */
+  private readonly meteor: THREE.Mesh;
+  private buildMeteor(): THREE.Mesh {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(9, 0.16), new THREE.ShaderMaterial({
+      blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uK: { value: 0 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform float uK; varying vec2 vUv; void main() { float w = 1.0 - abs(vUv.y - 0.5) * 2.0; gl_FragColor = vec4(vec3(0.85, 0.92, 1.0) * pow(vUv.x, 3.0) * w * w * 2.4 * uK, 1.0); }',
+    }));
+    m.visible = false;
+    this.add(m);
+    return m;
+  }
+
   private buildCandles(assets: Assets, high: boolean): void {
     const s = assets.scene;
     const wax = new THREE.MeshStandardMaterial({ color: 0xd9c7a4, roughness: 0.62, emissive: 0xff9a45, emissiveIntensity: 0.10 });
@@ -202,7 +329,7 @@ export class Sanctum extends THREE.Group {
   }
 
   /** 1 = 平常，越小越暗。受罚时整个世界暗下来 */
-  set dim(k: number) { this.shared.uDim.value = k; (this.corona.material as THREE.MeshBasicMaterial).color.setScalar((0.35 + 0.65 * k) * 1.9); }
+  set dim(k: number) { this.shared.uDim.value = k; (this.corona.material as THREE.ShaderMaterial).uniforms.uPower!.value = (0.35 + 0.65 * k) * 1.9; }
   get dim(): number { return this.shared.uDim.value; }
 
   update(time: number): void {
@@ -218,10 +345,37 @@ export class Sanctum extends THREE.Group {
     }
     this.candleLights.forEach((l, i) => { l.intensity = (1.15 + Math.sin(time * 8 + i * 3) * 0.08 + Math.sin(time * 13 + i) * 0.06) * k; });
     for (const m of this.mist) m.mesh.position.x = m.x + Math.sin(time * m.speed * 0.4 + m.x) * 2.2;
+    if (this.debris) {
+      this.rocks.forEach((q, i) => {
+        const a = q.a + time * 0.012 * (6 / q.r);
+        tmpE.set(time * q.spin + i, time * q.spin * 0.7 + i * 2, 0);
+        tmpM.compose(tmpP.set(Math.cos(a) * q.r, q.y + Math.sin(a) * q.r * 0.42 + Math.sin(time * 0.4 + i) * 0.12, q.z), tmpQ.setFromEuler(tmpE), tmpS.set(q.size, q.size * 0.78, q.size * 1.12));
+        this.debris!.setMatrixAt(i, tmpM);
+      });
+      this.debris.instanceMatrix.needsUpdate = true;
+    }
+    this.lanterns.forEach((g, i) => { g.rotation.z = Math.sin(time * 0.5 + i * 1.7) * 0.035; g.rotation.x = Math.cos(time * 0.43 + i) * 0.03; });
+    // 每 19 秒一颗，位置每次不同
+    const n = Math.floor(time / 19);
+    const at = (time % 19) / 0.9;
+    this.meteor.visible = at < 1;
+    if (at < 1) {
+      const side = n % 2 === 0 ? 1 : -1;
+      const x0 = ((n * 37) % 23) - 11;
+      this.meteor.position.set(x0 * 1.6 + side * at * 20, 26 + (n % 5) * 2.4 - at * 9, -62);
+      this.meteor.rotation.z = side > 0 ? -0.42 : Math.PI + 0.42;
+      (this.meteor.material as THREE.ShaderMaterial).uniforms.uK!.value = Math.sin(at * Math.PI) * this.dim;
+    }
     this.dust.position.y = (time * 0.028) % 0.9;
     this.dust.rotation.y = Math.sin(time * 0.05) * 0.12;
   }
 }
+
+const tmpM = new THREE.Matrix4();
+const tmpP = new THREE.Vector3();
+const tmpQ = new THREE.Quaternion();
+const tmpS = new THREE.Vector3();
+const tmpE = new THREE.Euler();
 
 function planarUV(g: THREE.BufferGeometry, k: number): void {
   const p = g.getAttribute('position') as THREE.BufferAttribute;
@@ -273,13 +427,31 @@ function column(height: number, whole: boolean, seed: number, mat: THREE.Materia
 }
 
 /** 牌桌：黑曜石桌面嵌金，下面一根粗短的石柱 */
-export function buildTable(assets: Assets): THREE.Group {
+export function buildTable(assets: Assets, reflect: Reflect | null): THREE.Group {
   const s = assets.scene;
   const g = new THREE.Group();
   const topMat = new THREE.MeshPhysicalMaterial({
     map: s.table, normalMap: s.table_n, normalScale: new THREE.Vector2(0.8, 0.8), roughnessMap: s.table_m, metalnessMap: s.table_m, roughness: 1, metalness: 1,
     clearcoat: 0.25, clearcoatRoughness: 0.12, envMapIntensity: 1.0,
   });
+  if (reflect) {
+    topMat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, { uMirror: reflect.table, uMirrorMatrix: reflect.tableMatrix, uMirrorOn: reflect.on });
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uMirrorMatrix; varying vec4 vMirror;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMirror = uMirrorMatrix * modelMatrix * vec4(position, 1.0);');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uMirror; uniform float uMirrorOn; varying vec4 vMirror;')
+        .replace('#include <opaque_fragment>', `
+          vec2 muv = vMirror.xy / vMirror.w + (normal.xy - geometryNormal.xy) * 0.03;
+          // 黑曜石越光滑的地方倒影越清楚；离得越斜越亮
+          vec3 seen = vec3(0.0);
+          float blurry = 0.0015 + roughnessFactor * 0.010;
+          for (int i = 0; i < 6; i++) { float a = float(i) * 1.047; seen += texture2D(uMirror, muv + vec2(cos(a), sin(a) * 1.4) * blurry).rgb; }
+          float facing = saturate(dot(normalize(vViewPosition), normal));
+          float mirrorFres = 0.05 + 0.55 * pow(1.0 - facing, 3.0);
+          outgoingLight += min(seen / 6.0, vec3(1.6)) * mirrorFres * (1.0 - roughnessFactor * 0.75) * uMirrorOn;
+          #include <opaque_fragment>`);
+    };
+  }
   const top = new THREE.Mesh(new THREE.CircleGeometry(TABLE_R, 128).rotateX(-Math.PI / 2), topMat);
   top.receiveShadow = true;
   const gold = new THREE.MeshStandardMaterial({ color: 0xc58d4c, metalness: 1, roughness: 0.27, envMapIntensity: 1.2 });

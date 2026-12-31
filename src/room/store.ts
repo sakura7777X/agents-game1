@@ -16,7 +16,8 @@ export class RoomStore {
       CREATE TABLE IF NOT EXISTS players (
         seat INTEGER PRIMARY KEY, name TEXT NOT NULL, model TEXT, is_npc INTEGER NOT NULL, delegated INTEGER NOT NULL,
         token_hash TEXT NOT NULL, last_seen_at INTEGER NOT NULL, timeouts INTEGER NOT NULL, notify_url TEXT, webhook_secret TEXT,
-        cursor INTEGER NOT NULL, total_timeouts INTEGER NOT NULL, ever_delegated INTEGER NOT NULL
+        cursor INTEGER NOT NULL, total_timeouts INTEGER NOT NULL, ever_delegated INTEGER NOT NULL,
+        is_human INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS events (
         seq INTEGER PRIMARY KEY, game INTEGER NOT NULL, round INTEGER NOT NULL, phase TEXT NOT NULL, type TEXT NOT NULL,
@@ -31,11 +32,18 @@ export class RoomStore {
     if (!exists) return null;
     const record = this.readMeta<RoomRecord>('room');
     if (!record) return null;
+    this.upgrade();
     const events = this.sql.exec('SELECT * FROM events ORDER BY seq').toArray().map((row) => ({
       ...row, data: JSON.parse(row.data as string) as Record<string, unknown>,
     }) as unknown as GameEvent);
     this.savedSeq = events.at(-1)?.seq ?? 0;
     return { record, players: this.readPlayers(), events, game: this.readMeta<GameState>('game') };
+  }
+
+  /** 旧版本建的房间没有“真人”这一列 */
+  private upgrade(): void {
+    const made = this.sql.exec("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'players'").toArray()[0]?.sql;
+    if (!String(made).includes('is_human')) this.sql.exec('ALTER TABLE players ADD COLUMN is_human INTEGER NOT NULL DEFAULT 0');
   }
 
   save(data: RoomData): void {
@@ -62,10 +70,10 @@ export class RoomStore {
     this.sql.exec('DELETE FROM players');
     for (const p of players) {
       this.sql.exec(
-        `INSERT INTO players (seat, name, model, is_npc, delegated, token_hash, last_seen_at, timeouts, notify_url, webhook_secret, cursor, total_timeouts, ever_delegated)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO players (seat, name, model, is_npc, delegated, token_hash, last_seen_at, timeouts, notify_url, webhook_secret, cursor, total_timeouts, ever_delegated, is_human)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         p.seat, p.name, p.model ?? null, Number(p.isNpc), Number(p.delegated), p.tokenHash, p.lastSeenAt, p.consecutiveTimeouts,
-        p.notifyUrl ?? null, p.webhookSecret ?? null, p.cursor, p.totalTimeouts, Number(p.everDelegated),
+        p.notifyUrl ?? null, p.webhookSecret ?? null, p.cursor, p.totalTimeouts, Number(p.everDelegated), Number(p.isHuman === true),
       );
     }
   }
@@ -76,6 +84,7 @@ export class RoomStore {
       name: row.name as string,
       model: (row.model as string | null) ?? undefined,
       isNpc: row.is_npc === 1,
+      ...(row.is_human === 1 ? { isHuman: true } : {}),
       delegated: row.delegated === 1,
       tokenHash: row.token_hash as string,
       lastSeenAt: row.last_seen_at as number,

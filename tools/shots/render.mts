@@ -7,9 +7,11 @@ import sharp from 'sharp';
 import * as THREE from 'three';
 import { loadAssets } from '../../web/src/scene/assets.ts';
 import { Stage } from '../../web/src/scene/stage.ts';
-import { scenario, type Beat } from './scenario.ts';
+import { scenario as table, selfScenario, type Beat } from './scenario.ts';
 
 const [outDir = 'shots', w = '1280', h = '720', ...only] = process.argv.slice(2);
+// 镜头名以 a、b、c 开头的，是真人坐在桌边看到的画面
+const scenario = only.length > 0 && only.every((x) => /^[abc]/.test(x)) ? selfScenario : table;
 const [W, H] = [Number(w), Number(h)];
 mkdirSync(outDir, { recursive: true });
 
@@ -52,7 +54,9 @@ async function snap(name: string): Promise<void> {
 const stopAt = only.length > 0 ? (scenario as Beat[]).findLastIndex((b) => 'snap' in b && only.some((x) => b.snap.startsWith(x))) : Infinity;
 for (const [n, beat] of (scenario as Beat[]).entries()) {
   if (n > stopAt) break;
-  if ('sync' in beat) { stage.setSeats(beat.sync.seats.map((s) => s.seat)); stage.sync(beat.sync); }
+  if ('sync' in beat) { stage.setSeats(beat.sync.seats.map((s) => s.seat), 'me' in beat.sync ? beat.sync.me.seat : null); stage.sync(beat.sync); }
+  if ('view' in beat) stage.setView(beat.view);
+  if ('pick' in beat) { stage.setPicked(beat.pick); stage.setHover(beat.hover ?? null); if (beat.commit) stage.commit(beat.pick); }
   if ('event' in beat) stage.enqueue([beat.event], null);
   if ('turn' in beat) stage.setTurn(beat.turn);
   if ('cam' in beat) stage.look(...beat.cam);

@@ -6,10 +6,10 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 const GRADE = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVignette: { value: 1 }, uFlash: { value: 0 }, uFlashColor: { value: new THREE.Color(1, 0.8, 0.55) }, uBlood: { value: 0 }, uExposure: { value: 1.22 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVignette: { value: 1 }, uFlash: { value: 0 }, uFlashColor: { value: new THREE.Color(1, 0.8, 0.55) }, uBlood: { value: 0 }, uExposure: { value: 1.30 }, uSun: { value: new THREE.Vector3(0.5, 0.8, 0) }, uRays: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse; uniform float uTime, uVignette, uFlash, uBlood, uExposure; uniform vec3 uFlashColor; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uTime, uVignette, uFlash, uBlood, uExposure; uniform vec3 uFlashColor, uSun; uniform float uRays; varying vec2 vUv;
     // ACES 近似（Hill）
     vec3 aces(vec3 c) {
       c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c;
@@ -18,7 +18,24 @@ const GRADE = {
     }
     void main() {
       vec2 q = vUv - 0.5;
-      vec3 c = texture2D(tDiffuse, vUv).rgb * uExposure;
+      // 镜头边缘一点点色散
+      vec2 ca = q * dot(q, q) * 0.006;
+      vec3 c = vec3(texture2D(tDiffuse, vUv - ca).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv + ca).b) * uExposure;
+      #if RAYS > 0
+      // 光束：朝着日食一路取样，被柱子和人挡住的地方就断开，留下一道道影子
+      if (uSun.z > 0.0) {
+        vec2 step = (uSun.xy - vUv) / float(RAYS) * 0.92;
+        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        vec2 p = vUv + step * jitter; vec3 shaft = vec3(0.0); float w = 1.0; float sum = 0.0;
+        for (int i = 0; i < RAYS; i++) {
+          vec3 s = texture2D(tDiffuse, p).rgb;
+          vec2 away = (p - uSun.xy) * vec2(1.0, 0.62);
+          shaft += min(max(s - 0.10, 0.0), vec3(1.2)) * w * exp(-dot(away, away) * 34.0); sum += w; w *= 0.955; p += step;
+        }
+        vec2 far = (vUv - uSun.xy) * vec2(1.25, 1.0);
+        c += shaft / sum * exp(-dot(far, far) * 3.2) * uRays * uSun.z * vec3(1.0, 0.78, 0.55);
+      }
+      #endif
       float v = smoothstep(0.95, 0.25, length(q * vec2(1.0, 0.92)) * (0.92 + 0.38 * uVignette));
       c *= mix(0.30, 1.0, v);
       c = mix(c, c * vec3(1.25, 0.42, 0.34), uBlood * (1.0 - v * 0.55));
@@ -39,17 +56,17 @@ export class Post {
   private readonly bloom: UnrealBloomPass;
   private readonly grade: ShaderPass;
 
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, w: number, h: number, samples: number) {
+  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, w: number, h: number, samples: number, rays: number) {
     const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples });
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.26, 0.45, 1.0);
     this.composer.addPass(this.bloom);
-    this.grade = new ShaderPass(GRADE);
+    this.grade = new ShaderPass({ ...GRADE, defines: { RAYS: rays } });
     this.composer.addPass(this.grade);
   }
 
-  get u() { return this.grade.uniforms as unknown as { [K in keyof typeof GRADE.uniforms]: { value: number } } & { uFlashColor: { value: THREE.Color } }; }
+  get u() { return this.grade.uniforms as unknown as { [K in keyof typeof GRADE.uniforms]: { value: number } } & { uFlashColor: { value: THREE.Color }; uSun: { value: THREE.Vector3 } }; }
   set glow(k: number) { this.bloom.strength = k; }
 
   setSize(w: number, h: number, ratio: number): void {

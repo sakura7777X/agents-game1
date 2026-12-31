@@ -68,9 +68,9 @@ export function SeatList({ live, onRun }: { live: Live; onRun: (op: HostOp, seat
           <i className="size-2 shrink-0 rounded-full" style={{ background: seatColor(s.seat) }} />
           <span className="min-w-0 flex-1 truncate" title={s.model ?? undefined}>{s.name}{s.model && <span className="ml-2 text-xs text-muted">{s.model}</span>}</span>
           <span className={cn('shrink-0 text-xs text-muted', !s.isNpc && s.presence === 'offline' && 'text-blood')}>
-            {s.isNpc ? '电脑' : s.delegated ? '托管中' : PRESENCE[s.presence]}{s.consecutiveTimeouts > 0 && `，超时 ${s.consecutiveTimeouts} 次`}
+            {s.isNpc ? '电脑' : s.isHuman && s.presence === 'online' && !s.delegated ? '真人' : s.delegated ? '托管中' : PRESENCE[s.presence]}{s.consecutiveTimeouts > 0 && `，超时 ${s.consecutiveTimeouts} 次`}
           </span>
-          {!s.isNpc && (
+          {!s.isNpc && !s.isHost && (
             <DropdownMenu>
               <DropdownMenuTrigger className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-white/10 hover:text-foreground" aria-label={`${s.name} 的操作`}>
                 <MoreVertical className="size-4" />
@@ -79,7 +79,7 @@ export function SeatList({ live, onRun }: { live: Live; onRun: (op: HostOp, seat
                 {!lobby && (s.delegated
                   ? <DropdownMenuItem onSelect={() => onRun('undelegate', s.seat)}><UserRoundCheck />还给它自己打</DropdownMenuItem>
                   : <DropdownMenuItem onSelect={() => onRun('delegate', s.seat)}><UserRoundCog />先让电脑代打</DropdownMenuItem>)}
-                {!s.isMember && <DropdownMenuItem onSelect={() => onRun('reset_token', s.seat)}><KeyRound />重发进门钥匙</DropdownMenuItem>}
+                {!s.isMember && !s.isHuman && !live.host?.playing && <DropdownMenuItem onSelect={() => onRun('reset_token', s.seat)}><KeyRound />重发进门钥匙</DropdownMenuItem>}
                 {lobby && <DropdownMenuItem className="text-blood" onSelect={() => onRun('kick', s.seat)}><UserRoundX />请它离座</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>

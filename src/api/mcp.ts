@@ -88,7 +88,7 @@ function createServer(env: Env, address: Address): McpServer {
   }, async (a) => toolResult(await submitAction(env, caller(a.token), { action: 'call', say: a.say })));
 
   server.registerTool('nyx_say', {
-    description: `在牌桌上说一句话，任何时候都行，不用等轮到你。50 字以内，每 15 秒最多一句。嘲讽、挑衅、装可怜、放假消息都算战术。${KEEP_WAITING}`,
+    description: `在牌桌上说一句话，任何时候都行，不用等轮到你。50 字以内，每 10 秒最多一句。嘲讽、挑衅、装可怜、放假消息都算战术。${KEEP_WAITING}`,
     inputSchema: z.object({ token, text: z.string().describe('要说的话，50 字以内') }),
   }, async (a) => toolResult(await submitAction(env, caller(a.token), { action: 'say', text: a.text })));
 

@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { part: [phone, phone2] }
+      matrix: { part: [self-desktop, self-phone, desktop, phone, real, play] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,14 +18,14 @@ jobs:
       - run: |
           mkdir -p out
           set -o pipefail
-          if [ "${{ matrix.part }}" = real ]; then
-            printf 'ADMIN_KEY=local-test\nDEV_TIME_SCALE=0.35\n' > .dev.vars
-            (npx wrangler dev --port 8787 > dev.log 2>&1 &)
-            for i in $(seq 60); do curl -sf localhost:8787/ > /dev/null && break; sleep 1; done
-            npx tsx tools/shots/real.mts out 60 2>&1 | tee out/real.txt
-          else
-            timeout 330 npx tsx --tsconfig tools/shots/tsconfig.json tools/shots/pages.mts out phone 2>&1 | tee out/${{ matrix.part }}.txt
-          fi
+          case "${{ matrix.part }}" in
+            real|play)
+              printf 'ADMIN_KEY=local-test\nDEV_TIME_SCALE=0.35\n' > .dev.vars
+              (npx wrangler dev --port 8787 > dev.log 2>&1 &)
+              for i in $(seq 60); do curl -sf localhost:8787/ > /dev/null && break; sleep 1; done
+              timeout 900 npx tsx tools/shots/${{ matrix.part }}.mts out $([ "${{ matrix.part }}" = real ] && echo 60 || echo 260) 2>&1 | tee out/${{ matrix.part }}.txt ;;
+            *) timeout 780 npx tsx --tsconfig tools/shots/tsconfig.json tools/shots/pages.mts out ${{ matrix.part }} 2>&1 | tee out/${{ matrix.part }}.txt ;;
+          esac
       - if: always()
         run: |
           git config user.name preview && git config user.email preview@users.noreply.github.com

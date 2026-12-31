@@ -1,8 +1,8 @@
 // 一段写死的牌局，覆盖每个关键画面。
-import type { HostView, PublicView } from '../../src/engine/views.ts';
+import type { HostView, PlayerView, PublicView } from '../../src/engine/views.ts';
 import type { LiveEvent } from '../../src/room/model.ts';
 
-export type Beat = { sync: PublicView | HostView } | { event: LiveEvent } | { turn: number } | { run: number } | { snap: string } | { cam: [[number, number, number], [number, number, number], number] };
+export type Beat = { sync: PublicView | HostView | PlayerView } | { view: PlayerView } | { pick: number[]; hover?: number; commit?: boolean } | { event: LiveEvent } | { turn: number } | { run: number } | { snap: string } | { cam: [[number, number, number], [number, number, number], number] };
 let seq = 0;
 const ev = (type: string, data: Record<string, unknown>): Beat => ({ event: { seq: ++seq, game: 1, round: 1, type, data, text: '', ts: 0 } });
 const NAMES = ['守夜人', '拆台大王', '小满', '掌灯人'];
@@ -35,4 +35,26 @@ export const scenario: Beat[] = [
   ev('game_over', { winner: 3 }), { run: 3.6 }, { snap: '16-winner' },
   { sync: viewOf(3, { suit: 'star' }, (s) => ({ used: s })) }, { run: 1 }, { snap: '17-three' },
   { sync: viewOf(2, { suit: 'moon', pile: 4, last: { seat: 1, count: 2 } }, () => ({ cards: 3, used: 4 })) }, { run: 1 }, { snap: '18-two' },
+];
+
+/** 真人坐在 1 号时看到的画面 */
+const HAND: PlayerView['me']['hand'] = [{ kind: 'sun' }, { kind: 'moon', mark: true }, { kind: 'nyx' }, { kind: 'star' }, { kind: 'moon' }];
+const mine = (n: number, hand: PlayerView['me']['hand'], patch: Partial<PublicView> = {}, seat: (s: number) => Partial<PublicView['seats'][number]> = () => ({})): PlayerView =>
+  ({ ...viewOf(n, patch, (s) => ({ ...(s === 1 ? { cards: hand.length } : {}), ...seat(s) })), me: { seat: 1, alive: true, hand } });
+export const selfScenario: Beat[] = [
+  { sync: mine(4, HAND, { pile: 4, last: { seat: 4, count: 2 }, turn: 1 }, (s) => ({ cards: [5, 4, 3, 4][s - 1], used: [1, 3, 0, 2][s - 1] })) },
+  { turn: 1 }, { run: 1.5 }, { snap: 'a1-turn' },
+  { pick: [0, 4], hover: 2 }, { run: 0.8 }, { snap: 'a2-pick' },
+  { pick: [], commit: false }, { view: mine(4, HAND, { round: 4, suit: 'moon' }) },
+  ev('round', { round: 4, suit: 'moon', starter: 1, devil: true, alive: [1, 2, 3, 4] }), { run: 2.0 }, { snap: 'a3-deal' }, { run: 3 }, { snap: 'a4-dealt' },
+  { pick: [0, 3] }, { run: 0.4 }, { pick: [0, 3], commit: true }, { view: mine(4, [HAND[1]!, HAND[2]!, HAND[4]!], { round: 4, turn: 2 }) },
+  ev('play', { seat: 1, count: 2, left: 3 }), { run: 0.32 }, { snap: 'a5-lift' }, { run: 0.42 }, { snap: 'a6-fly' }, { run: 1.6 }, { snap: 'a7-after' },
+  ev('play', { seat: 2, count: 1, left: 4 }), { run: 0.4 }, { snap: 'a8-other' }, { run: 1.4 },
+  ev('call', { caller: 1, accused: 2 }), { run: 2.7 }, { snap: 'a9-call' }, { run: 0.6 },
+  ev('reveal', { caller: 1, accused: 2, cards: [{ kind: 'moon' }], verdict: 'truth', queue: [1] }), { run: 3 }, { snap: 'b1-verdict' }, { run: 1.2 },
+  ev('face', { seat: 1, slot: 2 }), { run: 2.6 }, { snap: 'b2-own' }, { run: 2.6 },
+  ev('fate', { seat: 1, slot: 2, eclipsed: true }), { run: 1.1 }, { snap: 'b3-eclipse' }, { run: 3.6 }, { snap: 'b4-out' },
+  { sync: mine(3, HAND, { suit: 'star' }) }, { run: 1 }, { snap: 'c3-three' },
+  { sync: mine(2, HAND, { suit: 'sun', pile: 3, last: { seat: 2, count: 1 } }) }, { run: 1 }, { snap: 'c2-two' },
+  ev('game_over', { winner: 1 }), { run: 3.6 }, { snap: 'c4-win' },
 ];

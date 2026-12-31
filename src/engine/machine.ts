@@ -5,9 +5,9 @@ import {
 import { Rng } from './rng.ts';
 import type { Card, EngineEvent, ErrorCode, EventType, GameState, Input, Move, Phase, ReduceCtx, ReduceResult, Seat, Suit, Verdict, Visibility } from './types.ts';
 
-/** 20 张：日、星、月各 6 张，加 Nyx 和 Hemera。恶魔模式下每种牌型各有一张带印。 */
-export function buildDeck(marked: boolean): Card[] {
-  const suits = SUITS.flatMap((kind) => Array.from({ length: SUIT_COPIES }, (_, i): Card => (marked && i === 0 ? { kind, mark: true } : { kind })));
+/** 20 张：日、星、月各 6 张，加 Nyx 和 Hemera。恶魔牌生效的那一轮，本轮牌型里有一张带恶魔印。 */
+export function buildDeck(devil: Suit | null): Card[] {
+  const suits = SUITS.flatMap((kind) => Array.from({ length: SUIT_COPIES }, (_, i): Card => (kind === devil && i === 0 ? { kind, mark: true } : { kind })));
   return [...suits, { kind: 'nyx' }, { kind: 'hemera' }];
 }
 
@@ -114,7 +114,7 @@ class Run {
     s.round += 1;
     s.suit = rng.pick(SUITS);
     s.devil = this.ctx.config.mode === 'devil' && alive.length >= DEVIL_MIN_ALIVE;
-    const deck = rng.shuffle(buildDeck(s.devil));
+    const deck = rng.shuffle(buildDeck(s.devil ? s.suit : null));
     s.rngState = rng.state;
     s.hands = Object.fromEntries(alive.map((seat, i) => [seat, deck.slice(i * HAND_SIZE, (i + 1) * HAND_SIZE)]));
     s.last = null;
