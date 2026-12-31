@@ -12,6 +12,7 @@ import type { LiveAccess } from '../room/RoomDO.ts';
 import { parseAction } from './actions.ts';
 import { clearedCookie, isHost, safeEqual, sessionCookie } from './auth.ts';
 import { intParam, json, readJson, reply, text } from './http.ts';
+import { clientIp } from './service.ts';
 
 const HOST_OPS: ReadonlySet<string> = new Set<HostOp>([
   'start', 'pause', 'resume', 'skip', 'extend', 'delegate', 'undelegate', 'reset_token', 'kick', 'abort',
@@ -35,7 +36,7 @@ export async function handleHostApi(request: Request, env: Env, url: URL): Promi
     if (!isRoomCode(watched)) return fail(404, 'NOT_FOUND', '没有这个房间');
     return sendLive(env, watched, url, { watchKey: url.searchParams.get('k') ?? '' });
   }
-  if (route === 'POST /api/host/login') return login(request, env, secure);
+  if (route === 'POST /api/host/login') return login(request, env, url, secure);
   if (route === 'POST /api/host/logout') return json({ ok: true }, { headers: { 'set-cookie': clearedCookie(secure) } });
 
   if (!(await isHost(request, env, Date.now()))) return fail(401, 'LOGIN_REQUIRED', '请先登录');
@@ -83,17 +84,32 @@ export async function handleHostApi(request: Request, env: Env, url: URL): Promi
   return fail(404, 'NOT_FOUND', '没有这个接口');
 }
 
-async function login(request: Request, env: Env, secure: boolean): Promise<Response> {
+/** 后台里填的解除码，可以一次填几个 */
+const unbanCodes = (env: Env) => (env.UNBAN_CODE ?? '').toUpperCase().split(/[^A-Z0-9-]+/).filter(Boolean);
+
+async function login(request: Request, env: Env, url: URL, secure: boolean): Promise<Response> {
   if (!env.ADMIN_KEY) return fail(503, 'NO_ADMIN_KEY', '还没有设置管理密码（ADMIN_KEY），请先按说明书设置');
-  const ip = request.headers.get('cf-connecting-ip') ?? 'local';
-  const registry = registryOf(env);
-  if (!(await registry.loginAllowed(ip))) return fail(429, 'RATE_LIMITED', '密码错误次数太多，请 10 分钟后再试');
+  // 别的网站不能借房主的浏览器来乱输密码，把房主自己害得被拉黑
+  const origin = request.headers.get('origin');
+  if (origin !== null && !sameSite(origin, url)) return fail(403, 'BAD_ORIGIN', '只能在本站的登录页登录');
   const { key } = await readJson(request);
-  if (typeof key !== 'string' || !(await safeEqual(key, env.ADMIN_KEY))) {
-    await registry.loginFailed(ip);
-    return fail(401, 'BAD_KEY', '管理密码不对');
+  // 空密码不算猜（上线检查脚本就是这样试的）
+  if (typeof key !== 'string' || key === '') return fail(401, 'BAD_KEY', '请输入管理密码');
+  const right = await safeEqual(key, env.ADMIN_KEY);
+  // 对错和次数交给登记处一次算完：同时涌来很多次，也只有第一次错会得到“再试一次”的机会
+  const result = await registryOf(env).login(clientIp(request), right, unbanCodes(env));
+  if (result.state === 'banned') {
+    return json({
+      ok: false, code: 'IP_BANNED', unbanCode: result.code,
+      message: '这个网络输错了两次管理密码，已经被拉黑，密码对了也登录不了。不会自动解除，要去 Cloudflare 后台手动解。',
+    }, { status: 403 });
   }
+  if (result.state === 'wrong') return fail(401, 'BAD_KEY', '管理密码不对。再错一次，你现在用的这个网络就会被拉黑，只能去 Cloudflare 后台手动解除。');
   return json({ ok: true }, { headers: { 'set-cookie': await sessionCookie(env, Date.now(), secure) } });
+}
+
+function sameSite(origin: string, url: URL): boolean {
+  try { return new URL(origin).host === url.host; } catch { return false; }
 }
 
 async function createRoom(raw: Record<string, unknown>, env: Env, origin: string): Promise<Response> {

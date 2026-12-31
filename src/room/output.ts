@@ -268,6 +268,7 @@ export class RoomOutput {
     const { game } = this.data;
     const { r } = this;
     const all = this.data.events.filter((e) => e.visibility === 'public');
+    const mine = me ? this.ownCards(me.seat) : null;
     const endsAt = r.status === 'PLAYING' && game ? game.phaseEndsAt : r.stageEndsAt;
     return {
       ok: true, cursor: all.length, now: this.now,
@@ -283,9 +284,26 @@ export class RoomOutput {
       })),
       view: game ? (me ? viewFor(game, me.seat, this.ctx) : viewer.god && isHost && !this.hostSeated ? hostView(game, this.ctx) : publicView(game, this.ctx)) : null,
       events: all.slice(Math.max(0, cursor)).map((e, i) => ({
-        seq: Math.max(0, cursor) + i + 1, game: e.game, round: e.round, type: e.type, data: e.data, text: renderEvent(e), ts: e.ts,
+        seq: Math.max(0, cursor) + i + 1, game: e.game, round: e.round, type: e.type, data: mine?.has(e) ? { ...e.data, mine: mine.get(e) } : e.data, text: renderEvent(e), ts: e.ts,
       })),
     };
+  }
+
+  /**
+   * 他自己每一轮摸到的牌，和每一手真正打出去的牌，附在对应的公开消息上。
+   * 超时和代打时他没有点过牌，画面要靠这个才演得对。只取他自己的，别人的一张也不给。
+   */
+  private ownCards(seat: Seat): Map<GameEvent, unknown> {
+    const found = new Map<GameEvent, unknown>();
+    let round: GameEvent | null = null;
+    let play: GameEvent | null = null;
+    for (const e of this.data.events) {
+      if (e.type === 'round') round = e;
+      else if (e.type === 'play') play = e.data.seat === seat ? e : null;
+      else if (e.type === 'hand' && e.data.seat === seat && round) found.set(round, e.data.cards);
+      else if (e.type === 'play_detail' && e.data.seat === seat && play) { found.set(play, e.data.cards); play = null; }
+    }
+    return found;
   }
 }
 

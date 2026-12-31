@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { part: [self-phone, play-host, play-guest] }
+      matrix: { part: [guard, play-host, self-phone] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,7 +19,7 @@ jobs:
           mkdir -p out
           set -o pipefail
           case "${{ matrix.part }}" in
-            real|play-*)
+            real|guard|play-*)
               printf 'ADMIN_KEY=local-test\nDEV_TIME_SCALE=0.35\n' > .dev.vars
               (npx wrangler dev --port 8787 > dev.log 2>&1 &)
               for i in $(seq 60); do curl -sf localhost:8787/ > /dev/null && break; sleep 1; done

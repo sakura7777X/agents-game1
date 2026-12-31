@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     projects: [
-      { test: { name: 'logic', include: ['test/engine/**/*.test.ts', 'test/report/**/*.test.ts', 'test/core/**/*.test.ts'] } },
+      { test: { name: 'logic', include: ['test/engine/**/*.test.ts', 'test/report/**/*.test.ts', 'test/core/**/*.test.ts', 'test/web/**/*.test.ts'] } },
       {
         plugins: [
           cloudflareTest({

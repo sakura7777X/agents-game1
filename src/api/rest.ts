@@ -22,7 +22,7 @@ export async function handlePlayerApi(request: Request, env: Env, url: URL): Pro
       return reply(failure('BAD_REQUEST', '需要 room、key、name 三个参数'));
     }
     return reply(await joinRoom(env, body.room, {
-      key: body.key, name: body.name, model: optional(body.model), notifyUrl: optional(body.notifyUrl), human: body.human === true,
+      key: body.key, name: body.name, model: optional(body.model), notifyUrl: optional(body.notifyUrl), human: body.human === true, ip: clientIp(request),
     }));
   }
   // 真人的加入页：房间里有谁、还能不能坐
@@ -81,10 +81,11 @@ async function joinIntro(env: Env, url: URL, ip: string): Promise<Response> {
   if (table) {
     const found = await registryOf(env).openTable(table, ip);
     if (!found.ok) return reply(found);
-    const room = found.room === null ? null : await roomOf(env, found.room).intro(null);
+    const room = found.room === null ? null : await roomOf(env, found.room).intro(null, ip);
     return json({ ok: true, room });
   }
   const code = (url.searchParams.get('room') ?? '').toUpperCase();
-  const room = isRoomCode(code) ? await roomOf(env, code).intro(url.searchParams.get('k') ?? '') : null;
+  const room = isRoomCode(code) ? await roomOf(env, code).intro(url.searchParams.get('k') ?? '', ip) : null;
+  if (room === 'locked') return reply(failure('JOIN_LOCKED', '你试错邀请码太多次了，请 10 分钟后再试'));
   return room ? json({ ok: true, room }) : reply(failure('NOT_FOUND', '这个房间已经结束，或者链接不完整'));
 }

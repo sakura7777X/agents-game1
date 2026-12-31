@@ -19,8 +19,9 @@ class Human {
 }
 const hostSeat = (room: Room, body: object) => host('POST', `/rooms/${room.roomCode}/seat`, body);
 const hostAct = (room: Room, body: object) => host('POST', `/rooms/${room.roomCode}/act`, body);
-/** 去掉自己那一份之后，还剩多少张露着的牌 */
-const others = (x: RoomLive) => (JSON.stringify({ ...x, me: null, view: { ...x.view, me: null } }).match(/"kind"/g) ?? []).length;
+/** 去掉自己那一份之后，还剩多少张露着的牌。消息里的 mine 只准出现在发牌和自己出的牌上 */
+const ownOnly = (x: RoomLive) => x.events.map((e) => (e.type === 'round' || (e.type === 'play' && e.data.seat === x.me?.seat) ? { ...e, data: { ...e.data, mine: null } } : e));
+const others = (x: RoomLive) => (JSON.stringify({ ...x, me: null, view: { ...x.view, me: null }, events: ownOnly(x) }).match(/"kind"/g) ?? []).length;
 
 describe('真人上桌', () => {
   it('朋友凭邀请入座，只看得到自己的手牌；离座就空出来', async () => {
@@ -38,6 +39,7 @@ describe('真人上桌', () => {
     expect(seen.me?.hand).toHaveLength(5);
     // 画面靠 view 里的这一份画自己的牌
     expect((seen.view as PlayerView).me).toEqual({ seat: seen.me?.seat, alive: true, hand: seen.me?.hand });
+    expect(seen.events.find((e) => e.type === 'round')?.data.mine).toEqual(seen.me?.hand);
     expect(seen.host).toBeNull();
     expect(others(seen)).toBe(0);
     await control(room, 'abort');

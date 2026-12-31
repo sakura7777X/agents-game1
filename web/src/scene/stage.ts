@@ -8,6 +8,7 @@ import { Dial } from './dial.ts';
 import { Figure, STYLES } from './figures.ts';
 import { CARD_H, CARD_W, DECK_POS, dialPos, flat, handSlot, isTall, pileSlot, polar, seatAngle, selfDialPos, selfHandSlot, shots, suitPos, SUIT_POS, type Shot, type Shots } from './layout.ts';
 import { Mirror } from './mirror.ts';
+import { sameCard, whichPlayed } from './own-hand.ts';
 import { Sigil } from './sigil.ts';
 import { Post } from './post.ts';
 import { buildEnvironment, buildTable, Sanctum, seeded, SUN_DIR, WATER_Y } from './sanctum.ts';
@@ -30,7 +31,7 @@ export type Cue =
   | { type: 'start'; game: number }
   | { type: 'synced' };
 
-interface RoundData { round: number; suit: CardLike['kind']; starter: number; devil: boolean; alive: number[] }
+interface RoundData { round: number; suit: CardLike['kind']; starter: number; devil: boolean; alive: number[]; /** 自己摸到的牌 */ mine?: CardLike[] }
 interface RevealData { caller: number; accused: number; cards: CardLike[]; verdict: 'lie' | 'truth' | 'devil'; queue: number[] }
 /** 观众看到公开信息，没上桌的房主能看全部手牌，坐在桌上的人多看到自己的手牌 */
 export type AnyView = PublicView | HostView | PlayerView;
@@ -72,6 +73,8 @@ export class Stage {
   private last: { seat: number; cards: Card[] } | null = null;
   private view: AnyView | null = null;
   private devil = false;
+  /** 画面正演到第几局第几轮；最新的局面可能已经走到后面去了 */
+  private at = '';
   private queue: LiveEvent[] = [];
   private busy = false;
   private time = 0;
@@ -228,7 +231,13 @@ export class Stage {
   }
 
   private clearSeats(): void {
-    for (const s of this.seats.values()) for (const o of [s.figure, s.dial, s.lamp, s.arc]) o.removeFromParent();
+    for (const s of this.seats.values()) {
+      for (const o of [s.figure, s.dial, s.lamp, s.arc]) {
+        o.removeFromParent();
+        // 每次重排座位都会重新捏人，旧的几何体要还给显卡，否则人进进出出会越占越多
+        o.traverse((x) => { if (x instanceof THREE.Mesh) x.geometry.dispose(); });
+      }
+    }
     this.clearCards();
     this.seats.clear();
   }
@@ -259,6 +268,7 @@ export class Stage {
     this.clearCards();
     this.view = view;
     this.devil = view.devil;
+    this.at = `${view.gameNo}.${view.round}`;
     for (const info of view.seats) {
       const s = this.seat(info.seat);
       if (!s) continue;
@@ -343,8 +353,8 @@ export class Stage {
     const tall = (2 * 2.3 * Math.tan((this.shots.wide.fov * Math.PI) / 360)) / slot.scale;
     this.dragging = { i: drag.i, x: drag.dx * tall, y: -drag.dy * tall };
   }
-  /** 决定打出去的牌（从 0 数），等 play 消息到了就照着飞出去 */
-  commit(list: readonly number[]): void { this.played = [...list]; }
+  /** 决定打出去的牌（从 0 数），等 play 消息到了就照着飞出去；没打成就传空的 */
+  commit(list: readonly number[]): void { this.played = list.length > 0 ? [...list] : null; }
   get handSize(): number { return this.mine?.hand.length ?? 0; }
 
   private poseOwnHand(dt: number): void {
@@ -389,7 +399,13 @@ export class Stage {
       const hand = hands?.[s.seat];
       // 自己刚打出去的牌还没演完，手牌先保持原样
       if (s.seat === this.self && hand && hand.length !== s.hand.length) continue;
-      s.hand.forEach((c, i) => c.setFace(hand && hand.length === s.hand.length ? faceOf(hand[i] ?? null, view.devil, view.suit) : 'back', s.seat === this.self));
+      const known = hand && hand.length === s.hand.length && this.at === `${view.gameNo}.${view.round}` ? hand : null;
+      // 自己的牌已经认出来了，就别因为局面走在前面而翻回去
+      if (!known && s.seat === this.self && s.hand.every((c) => c.is)) continue;
+      s.hand.forEach((c, i) => {
+        c.is = known?.[i] ?? null;
+        c.setFace(faceOf(c.is, view.devil, view.suit), s.seat === this.self);
+      });
     }
   }
 
@@ -455,8 +471,10 @@ export class Stage {
         this.onCue({ type: 'start', game: d.game });
         return this.cut('wide');
       }
-      case 'round': return this.deal(d as RoundData);
-      case 'play': return this.play(d.seat, d.count, d.left);
+      case 'round':
+        this.at = `${e.game}.${e.round}`;
+        return this.deal(d as RoundData);
+      case 'play': return this.play(d.seat, d.count, d.left, d.mine as CardLike[] | undefined);
       case 'call': return this.call(d.caller, d.accused);
       case 'reveal': return this.reveal(d as RevealData);
       case 'face': return this.face(d.seat, d.slot);
@@ -509,7 +527,8 @@ export class Stage {
         const slot = this.slot(s, i, 5);
         const own = s.seat === this.self;
         // 自己的牌在飞过来的路上翻面，一到眼前就看得见
-        const card = own && this.view && 'me' in this.view && this.view.round === d.round ? this.view.me.hand[i] ?? null : null;
+        const card = own ? d.mine?.[i] ?? null : null;
+        c.is = card;
         if (card) c.setFace(faceOf(card, d.devil, d.suit), true);
         jobs.push(this.fly(c, slot.pos, slot.quat, own ? 0.95 : 0.62, 0.15 + (i * turn.length + j) * 0.066, own ? 0.35 : 0.75, 0, slot.scale).then(() => { c.want.bob = HAND_BOB; }));
       });
@@ -518,7 +537,7 @@ export class Stage {
     this.paintHands();
   }
 
-  private async play(seat: number, count: number, left: number): Promise<void> {
+  private async play(seat: number, count: number, left: number, mine: readonly CardLike[] = []): Promise<void> {
     const s = this.seat(seat);
     if (!s) return;
     this.restSeats(seat);
@@ -526,12 +545,15 @@ export class Stage {
     if (this.last) this.pile.push(...this.last.cards);
     const own = seat === this.self;
     // 别人抽走哪几张只是演出，和真实位置无关；自己打的要对得上
-    const which = own ? this.whichPlayed(s.hand.length, count) : null;
+    const which = own ? whichPlayed(s.hand.map((c) => c.is), count, mine, this.played ?? []) : null;
+    if (own) this.played = null;
     const cards = which
       ? which.toSorted((a, b) => b - a).map((i) => s.hand.splice(i, 1)[0] as Card).reverse()
       : Array.from({ length: Math.min(count, s.hand.length) }, () => s.hand.splice(Math.floor(s.hand.length / 2), 1)[0] as Card);
     if (own) { this.picked = []; this.hovered = null; this.dragging = null; }
     else for (const c of cards) c.setFace('back');
+    // 画面落后太多、连自己的手牌都还没认出来时，至少飞出去的这几张是对的
+    if (own && mine.length === cards.length && cards.some((c) => !c.is)) cards.forEach((c, i) => { if (!sameCard(c.is, mine[i])) c.setFace(faceOf(mine[i] ?? null, this.devil, this.suitFace), true); });
     for (const c of cards) { c.rest(); c.visible = true; }
     // 先从手里浮起来，停一下，再甩到桌上
     await Promise.all(cards.map((c, i) => {
@@ -557,14 +579,6 @@ export class Stage {
     });
     await Promise.all(jobs);
     this.shake = Math.max(this.shake, 0.05 * count);
-  }
-
-  /** 自己打出去的是哪几张：先信刚才点的，再和剩下的手牌对一遍 */
-  private whichPlayed(size: number, count: number): number[] {
-    const sent = this.played;
-    this.played = null;
-    if (sent && sent.length === count && sent.every((i) => i < size)) return sent;
-    return Array.from({ length: Math.min(count, size) }, (_, i) => Math.floor((size - count) / 2) + i);
   }
 
   /** 牌拍在桌上：一圈光和几点火星 */

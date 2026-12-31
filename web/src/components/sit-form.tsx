@@ -4,10 +4,10 @@ import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { myName, rememberName } from '@/lib/seat.ts';
 
-/** 起个名字，坐下。onSit 出错时把原因抛出来 */
-export function SitForm({ label, onSit }: { label: string; onSit: (name: string) => Promise<void> }) {
+/** 起个名字，坐下。onSit 出错时把原因抛出来；problem 是刚才已经没坐成的原因 */
+export function SitForm({ label, onSit, problem = '' }: { label: string; onSit: (name: string) => Promise<void>; problem?: string }) {
   const [name, setName] = useState(myName);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(problem);
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();

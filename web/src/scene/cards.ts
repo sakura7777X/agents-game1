@@ -146,6 +146,9 @@ export class Card extends THREE.Group {
     for (const m of this.inner.children as THREE.Mesh[]) { m.castShadow = true; m.receiveShadow = true; }
   }
 
+  /** 自己手里的牌：它是哪一张；不知道就是 null */
+  is: CardLike | null = null;
+
   /** 给鼠标和手指判断点中了哪张 */
   get hit(): THREE.Object3D { return this.face; }
 

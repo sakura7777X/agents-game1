@@ -7,6 +7,8 @@ export interface Env {
   ASSETS: Fetcher;
   /** 房主网页的管理密码 */
   ADMIN_KEY?: string;
+  /** 解除拉黑：在 Cloudflare 后台填上登录页显示的解除码 */
+  UNBAN_CODE?: string;
   /** 可选：登录 Cookie 的签名密钥；不设置时由管理密码推导 */
   SESSION_SECRET?: string;
   TG_BOT_TOKEN?: string;

@@ -54,7 +54,7 @@ function createServer(env: Env, address: Address): McpServer {
   }, async ({ invite, name, number: given, model }) => {
     const room = invite ? parseInvite(invite) : null;
     if (room) {
-      const r = await joinRoom(env, room.room, { key: room.key, name: name ?? '', model });
+      const r = await joinRoom(env, room.room, { key: room.key, name: name ?? '', model, ip: address.ip });
       if (!r.ok) return toolResult(r);
       return content(`${r.text}\n你的令牌（之后每个工具都要带上）：${r.token}`, { status: r.status, token: r.token, seat: r.seat });
     }
