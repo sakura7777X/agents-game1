@@ -111,6 +111,10 @@ cd ~/agents-game1 && npx wrangler deploy
 > 2. 进 **Settings**，找到 **Variables and Secrets**，点 **Add**。
 > 3. 类型选 **Secret**，名字填 `ADMIN_KEY`，值填你自己想的密码（建议 12 位以上，不要和别处相同）。
 > 4. 点 **Deploy**。密码请自己保存好，不用发给我。
+>
+> 登录时注意：密码输错两次，你用的那个网络就会被拉黑，要到 Cloudflare 后台手动解。
+
+**你（agent）不要替房主试密码**，试错两次会把这台云电脑拉黑。真被拉黑了，照 [解除拉黑](unban.md) 做。
 
 ## 第 6 步：检查
 
@@ -153,6 +157,7 @@ cd ~/agents-game1 && node scripts/check-online.mjs https://agent-nyx.某某.work
 | `npm ci` 报 Node 版本不符 | 回到第 1 步，确认当前终端里 `node -v` 是新版本 |
 | 问“要不要覆盖后台的改动” | 选是。`ADMIN_KEY` 这类 Secret 不会被覆盖掉 |
 | 网站能打开，但登录说还没有设置管理密码 | 第 5 步没做，或名字没有写成 `ADMIN_KEY`（全大写） |
+| 登录页说这个网络已经被拉黑 | 管理密码输错过两次。照 [解除拉黑](unban.md) 做 |
 | 某台电脑打不开 `workers.dev` 网址 | 那个网络屏蔽了它。房主可在 Worker 的 **Settings → Domains & Routes** 里绑定自己的域名 |
 | 部署命令中断了 | 直接再运行一次，不会重复创建 |
 

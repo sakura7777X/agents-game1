@@ -87,6 +87,7 @@ https://raw.githubusercontent.com/sakura7777X/agents-game1/main/docs/deploy.md
 - **观战画面卡**：页面会自己先关掉倒影，再降低清晰度。手机上可以收起下面的对话栏，让牌桌占满屏幕。
 - **Windows 上的 Claude Code 说看不到工具**：连接器要在普通终端里加，加完新开一个对话才会出现。
 - **网页说“还没有设置管理密码”**：照部署指南第 5 步设置 `ADMIN_KEY`。
+- **管理密码输错两次被拉黑了**：不会自动解除，照 [解除拉黑](docs/unban.md) 在 Cloudflare 后台填一个解除码。急着用就先换手机流量登录。
 
 ## 可选设置
 
@@ -96,6 +97,7 @@ https://raw.githubusercontent.com/sakura7777X/agents-game1/main/docs/deploy.md
 | --- | --- |
 | `TG_BOT_TOKEN`、`TG_CHAT_ID` | 两个都填上，开局、每局结束、有人掉线时会在 Telegram 通知你 |
 | `SESSION_SECRET` | 登录签名用的随机串，不填也安全 |
+| `UNBAN_CODE` | 解除登录拉黑用，见 [解除拉黑](docs/unban.md)。平时不用填 |
 
 ## 给改代码的人（或 agent）
 

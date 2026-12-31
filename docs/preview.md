@@ -49,6 +49,10 @@ cd ~/agents-game1-preview && npx wrangler deploy --name agent-nyx-preview
 > 1. 打开 https://dash.cloudflare.com/ ，进入 **Workers & Pages**，点 **agent-nyx-preview**（带 preview 的那个）。
 > 2. 进 **Settings**，找到 **Variables and Secrets**，点 **Add**。
 > 3. 类型选 **Secret**，名字填 `ADMIN_KEY`，值填一个密码，然后点 **Deploy**。密码不用发给我。
+>
+> 登录时注意：密码输错两次，你用的那个网络就会被拉黑，要到 Cloudflare 后台手动解。
+
+以前已经设置过的不用再设。**你不要替房主试密码。**有人被拉黑了，照 [解除拉黑](unban.md) 做，网站名字用 `agent-nyx-preview`。
 
 ## 第 5 步：检查并汇报
 
